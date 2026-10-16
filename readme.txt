@@ -79,6 +79,7 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 = 0.3.6 =
 * Group and Paragraph triggers now show the pointer cursor instead of the magnifier, since they open a dialog rather than enlarge an image; video and core image lightboxes keep the magnifier
 * The lightbox content no longer shows the "click to close" cursor, which only appears on the backdrop that actually closes the dialog
+* Custom overlay background color and opacity CSS is now printed only on pages with a lightbox: the ReformBox rules where a ReformBox lightbox renders, the core image rule where a core image lightbox renders
 
 = 0.3.5 =
 * Preserved `inert` attributes owned by themes, WordPress core, or other plugins when a ReformBox lightbox closes

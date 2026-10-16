@@ -53,6 +53,20 @@ class ReformBox {
 	private $reserved_reformbox_ids = array();
 
 	/**
+	 * Cached overlay background CSS (null = not built yet).
+	 *
+	 * @var array{core:string,reformbox:string}|null
+	 */
+	private $overlay_css_cache = null;
+
+	/**
+	 * Whether the core image lightbox background CSS has been enqueued.
+	 *
+	 * @var bool
+	 */
+	private $core_overlay_css_enqueued = false;
+
+	/**
 	 * Initialize the singleton instance.
 	 */
 	public static function init() {
@@ -82,10 +96,12 @@ class ReformBox {
 		// Paragraph block (self-lightbox).
 		add_filter( 'render_block_core/paragraph', array( $this, 'render_trigger_block' ), 10, 2 );
 
+		// Core image lightbox background. Core adds its lightbox at priority 15.
+		add_filter( 'render_block_core/image', array( $this, 'enqueue_core_overlay_css' ), 20 );
+
 		// Overlay opacity settings.
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_menu', array( $this, 'register_settings_page' ) );
-		add_action( 'wp_enqueue_scripts', array( $this, 'output_overlay_css' ), 20 );
 		add_filter(
 			'plugin_action_links_' . REFORMBOX_PLUGIN_BASENAME,
 			array( $this, 'add_settings_action_link' )
@@ -236,6 +252,12 @@ class ReformBox {
 
 		if ( wp_style_is( 'reformbox-view', 'registered' ) ) {
 			wp_enqueue_style( 'reformbox-view' );
+
+			// Printed right after the stylesheet, so only on pages with a ReformBox lightbox.
+			$overlay_css = $this->get_overlay_css();
+			if ( '' !== $overlay_css['reformbox'] ) {
+				wp_add_inline_style( 'reformbox-view', $overlay_css['reformbox'] );
+			}
 		}
 		if ( wp_script_is( 'reformbox-view', 'registered' ) ) {
 			wp_enqueue_script( 'reformbox-view' );
@@ -749,6 +771,44 @@ class ReformBox {
 		return $block_content;
 	}
 
+	/**
+	 * Image → enqueue the core lightbox background CSS once core has rendered a lightbox.
+	 *
+	 * The lightbox stays core's: the markup is returned untouched. Core marks the
+	 * figure with `wp-lightbox-container` (WP 6.4 to 7.1), which is also set when
+	 * the lightbox comes from theme.json rather than the block attributes.
+	 *
+	 * @param string $block_content Rendered block content.
+	 * @return string
+	 */
+	public function enqueue_core_overlay_css( $block_content ) {
+		if ( $this->core_overlay_css_enqueued ) {
+			return $block_content;
+		}
+
+		$overlay_css = $this->get_overlay_css();
+		if ( '' === $overlay_css['core'] || false === strpos( (string) $block_content, 'wp-lightbox-container' ) ) {
+			return $block_content;
+		}
+
+		$processor = new WP_HTML_Tag_Processor( (string) $block_content );
+		if ( ! $processor->next_tag( array( 'class_name' => 'wp-lightbox-container' ) ) ) {
+			return $block_content;
+		}
+
+		$this->core_overlay_css_enqueued = true;
+
+		$handle = 'reformbox-core-overlay-inline';
+		if ( ! wp_style_is( $handle, 'registered' ) ) {
+			wp_register_style( $handle, false, array(), REFORMBOX_VERSION );
+		}
+
+		wp_add_inline_style( $handle, $overlay_css['core'] );
+		wp_enqueue_style( $handle );
+
+		return $block_content;
+	}
+
 	// Settings.
 
 	/**
@@ -1023,9 +1083,19 @@ class ReformBox {
 	}
 
 	/**
-	 * Output custom overlay opacity CSS on the frontend.
+	 * Build the overlay background CSS for settings changed from their defaults.
+	 *
+	 * Split by target so each part is printed only on pages that render that
+	 * lightbox: `reformbox` from enqueue_frontend(), `core` from
+	 * enqueue_core_overlay_css(). An empty string means the default is in use.
+	 *
+	 * @return array{core:string,reformbox:string}
 	 */
-	public function output_overlay_css() {
+	private function get_overlay_css() {
+		if ( null !== $this->overlay_css_cache ) {
+			return $this->overlay_css_cache;
+		}
+
 		$default_core_opacity    = 90;
 		$default_overlay_opacity = 90;
 		$default_core_color      = '#ffffff';
@@ -1036,7 +1106,8 @@ class ReformBox {
 		$overlay_opacity = $this->sanitize_opacity( get_option( 'reformbox_overlay_opacity', $default_overlay_opacity ) );
 		$overlay_color   = $this->sanitize_overlay_color( get_option( 'reformbox_overlay_color', $default_overlay_color ) );
 
-		$rules = array();
+		$core_css      = '';
+		$reformbox_css = '';
 
 		if ( $default_core_opacity !== $core_opacity || $default_core_color !== $core_color ) {
 			/*
@@ -1046,7 +1117,7 @@ class ReformBox {
 			 * a plain declaration (this selector already outranks core's) so core's
 			 * fade-in animation still wins while it runs.
 			 */
-			$rules[] = sprintf(
+			$core_css = sprintf(
 				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim{background-color:rgba(%1$s,%2$s)!important;opacity:1}',
 				$this->get_color_rgb( $core_color ),
 				$this->get_opacity_alpha( $core_opacity )
@@ -1057,26 +1128,19 @@ class ReformBox {
 			$overlay_rgb   = $this->get_color_rgb( $overlay_color );
 			$overlay_alpha = $this->get_opacity_alpha( $overlay_opacity );
 
-			$rules[] = sprintf(
-				'.reformbox-overlay .scrim{--reformbox-overlay-rgb:%1$s;--reformbox-overlay-alpha:%2$s;background-color:rgba(%1$s,%2$s)!important}',
-				$overlay_rgb,
-				$overlay_alpha
-			);
-			$rules[] = sprintf(
-				'.reformbox-overlay[data-reformbox-dialog-type="content"] .scrim{background-color:rgba(%1$s,%2$s)!important}',
+			$reformbox_css = sprintf(
+				'.reformbox-overlay .scrim{--reformbox-overlay-rgb:%1$s;--reformbox-overlay-alpha:%2$s;background-color:rgba(%1$s,%2$s)!important}'
+				. '.reformbox-overlay[data-reformbox-dialog-type="content"] .scrim{background-color:rgba(%1$s,%2$s)!important}',
 				$overlay_rgb,
 				$overlay_alpha
 			);
 		}
 
-		if ( ! empty( $rules ) ) {
-			$handle = 'reformbox-overlay-inline';
-			if ( ! wp_style_is( $handle, 'registered' ) ) {
-				wp_register_style( $handle, false, array(), REFORMBOX_VERSION );
-			}
+		$this->overlay_css_cache = array(
+			'core'      => $core_css,
+			'reformbox' => $reformbox_css,
+		);
 
-			wp_enqueue_style( $handle );
-			wp_add_inline_style( $handle, implode( '', $rules ) );
-		}
+		return $this->overlay_css_cache;
 	}
 }
