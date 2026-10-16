@@ -463,11 +463,13 @@ class ReformBox {
 		}
 
 		// The close button carries both core class names: `wp-lightbox-close-button`
-		// is core's since WP 7.1, `close-button` was core's up to 7.0 and may be
-		// targeted by existing user CSS.
+		// is core's since WP 7.0, `close-button` was core's up to 6.9 and may be
+		// targeted by existing user CSS. Its fill follows the theme's text color
+		// like core's, unless a custom overlay background sets
+		// `--reformbox-close-color` (see get_overlay_css()).
 		return sprintf(
 			'<div class="%1$s" id="%2$s" data-reformbox-dialog-type="%3$s" data-reformbox-overlay-close="%4$s" aria-hidden="true" role="dialog" aria-modal="true" aria-label="%5$s" tabindex="-1">'
-			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--wp--preset--color--contrast, currentColor)">'
+			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--reformbox-close-color, var(--wp--preset--color--contrast, currentColor))">'
 			. '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="m13.06 12 6.47-6.47-1.06-1.06L12 10.94 5.53 4.47 4.47 5.53 10.94 12l-6.47 6.47 1.06 1.06L12 13.06l6.47 6.47 1.06-1.06L13.06 12Z"></path></svg>'
 			. '</button>'
 			. '<div class="reformbox-lightbox-container lightbox-image-container"><div class="reformbox-content">%7$s</div></div>'
@@ -1073,6 +1075,29 @@ class ReformBox {
 	}
 
 	/**
+	 * Pick white or black for icons on a background, whichever contrasts more.
+	 *
+	 * Uses WCAG relative luminance. Contrast with white is 1.05 / (L + 0.05)
+	 * and with black (L + 0.05) / 0.05; they cross at about L = 0.179. Only the
+	 * color counts: at low opacity the page shows through, which is unknown here.
+	 *
+	 * @param string $hex Background hex color.
+	 * @return string '#ffffff' or '#000000'.
+	 */
+	private function get_contrast_icon_color( $hex ) {
+		$hex_value = ltrim( $this->normalize_hex_color( $hex, '#ffffff' ), '#' );
+		$luminance = 0;
+
+		foreach ( array( 0.2126, 0.7152, 0.0722 ) as $index => $weight ) {
+			$channel    = hexdec( substr( $hex_value, $index * 2, 2 ) ) / 255;
+			$linear     = $channel <= 0.04045 ? $channel / 12.92 : pow( ( $channel + 0.055 ) / 1.055, 2.4 );
+			$luminance += $weight * $linear;
+		}
+
+		return 1.05 / ( $luminance + 0.05 ) > ( $luminance + 0.05 ) / 0.05 ? '#ffffff' : '#000000';
+	}
+
+	/**
 	 * Convert an opacity percentage to a CSS alpha value string.
 	 *
 	 * @param int $opacity Opacity percentage.
@@ -1116,11 +1141,21 @@ class ReformBox {
 			 * color, which would otherwise multiply with the alpha below. It stays
 			 * a plain declaration (this selector already outranks core's) so core's
 			 * fade-in animation still wins while it runs.
+			 *
+			 * Core paints its close button (`close-button` up to WP 6.9,
+			 * `wp-lightbox-close-button` from 7.0) and its prev/next buttons
+			 * with the theme's text color in a `style` attribute, hence
+			 * `!important` for the white or black that suits the background.
+			 * `color` covers the text labels core can show instead of icons.
 			 */
 			$core_css = sprintf(
-				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim{background-color:rgba(%1$s,%2$s)!important;opacity:1}',
+				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim{background-color:rgba(%1$s,%2$s)!important;opacity:1}'
+				. '.wp-lightbox-overlay:not(.reformbox-overlay) .close-button,'
+				. '.wp-lightbox-overlay:not(.reformbox-overlay) .wp-lightbox-close-button,'
+				. '.wp-lightbox-overlay:not(.reformbox-overlay) .wp-lightbox-navigation-button{fill:%3$s!important;color:%3$s!important}',
 				$this->get_color_rgb( $core_color ),
-				$this->get_opacity_alpha( $core_opacity )
+				$this->get_opacity_alpha( $core_opacity ),
+				$this->get_contrast_icon_color( $core_color )
 			);
 		}
 
@@ -1129,10 +1164,12 @@ class ReformBox {
 			$overlay_alpha = $this->get_opacity_alpha( $overlay_opacity );
 
 			$reformbox_css = sprintf(
-				'.reformbox-overlay .scrim{--reformbox-overlay-rgb:%1$s;--reformbox-overlay-alpha:%2$s;background-color:rgba(%1$s,%2$s)!important}'
+				'.reformbox-overlay{--reformbox-close-color:%3$s}'
+				. '.reformbox-overlay .scrim{--reformbox-overlay-rgb:%1$s;--reformbox-overlay-alpha:%2$s;background-color:rgba(%1$s,%2$s)!important}'
 				. '.reformbox-overlay[data-reformbox-dialog-type="content"] .scrim{background-color:rgba(%1$s,%2$s)!important}',
 				$overlay_rgb,
-				$overlay_alpha
+				$overlay_alpha,
+				$this->get_contrast_icon_color( $overlay_color )
 			);
 		}
 

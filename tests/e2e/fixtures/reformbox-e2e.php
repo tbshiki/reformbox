@@ -13,7 +13,10 @@
  *                                     uses in classic themes to move late styles
  *                                     into <head>, so they print in the footer
  *                                     as in WP 6.4 to 6.8.
- * - reformbox-e2e-overlay=custom      Use non-default overlay backgrounds.
+ * - reformbox-e2e-overlay=custom      Non-default overlay backgrounds: ReformBox
+ *                                     white at 50, core black at 70.
+ * - reformbox-e2e-overlay=dark        The other way round: ReformBox black at
+ *                                     80, core white at 80.
  *
  * @package ReformBox
  */
@@ -32,14 +35,23 @@ if ( isset( $_GET['reformbox-e2e-late-styles'] ) && 'footer' === $_GET['reformbo
 	add_filter( 'wp_should_output_buffer_template_for_enhancement', '__return_false' );
 }
 
-if ( isset( $_GET['reformbox-e2e-overlay'] ) && 'custom' === $_GET['reformbox-e2e-overlay'] ) {
-	$reformbox_e2e_options = array(
+$reformbox_e2e_overlays = array(
+	'custom' => array(
 		'reformbox_overlay_opacity'      => 50,
 		'reformbox_overlay_color'        => '#ffffff',
 		'reformbox_core_overlay_opacity' => 70,
 		'reformbox_core_overlay_color'   => '#000000',
-	);
-	foreach ( $reformbox_e2e_options as $reformbox_e2e_name => $reformbox_e2e_value ) {
+	),
+	'dark'   => array(
+		'reformbox_overlay_opacity'      => 80,
+		'reformbox_overlay_color'        => '#000000',
+		'reformbox_core_overlay_opacity' => 80,
+		'reformbox_core_overlay_color'   => '#ffffff',
+	),
+);
+
+if ( isset( $_GET['reformbox-e2e-overlay'] ) && is_string( $_GET['reformbox-e2e-overlay'] ) && isset( $reformbox_e2e_overlays[ $_GET['reformbox-e2e-overlay'] ] ) ) {
+	foreach ( $reformbox_e2e_overlays[ $_GET['reformbox-e2e-overlay'] ] as $reformbox_e2e_name => $reformbox_e2e_value ) {
 		add_filter(
 			"pre_option_{$reformbox_e2e_name}",
 			static function () use ( $reformbox_e2e_value ) {

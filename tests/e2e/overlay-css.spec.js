@@ -23,6 +23,24 @@ const CORE_LIGHTBOX = 'figure.wp-block-image.wp-lightbox-container';
 // Matches tests/e2e/fixtures/reformbox-e2e.php: ReformBox #ffffff at 50, core #000000 at 70.
 const CUSTOM = { 'reformbox-e2e-overlay': 'custom' };
 
+// RB-48. The close (and core's prev/next) buttons take white or black from the
+// background color in each variant of tests/e2e/fixtures/reformbox-e2e.php.
+const WHITE = 'rgb(255, 255, 255)';
+const BLACK = 'rgb(0, 0, 0)';
+const BUTTON_COLORS = {
+	custom: { reformbox: BLACK, core: WHITE },
+	dark: { reformbox: WHITE, core: BLACK },
+};
+const CORE_BUTTONS = [
+	'.close-button', // WP 6.4 to 6.9.
+	'.wp-lightbox-close-button', // WP 7.0+.
+	'.wp-lightbox-navigation-button', // WP 7.0+, hidden outside galleries.
+]
+	.map(
+		( button ) => `.wp-lightbox-overlay:not(.reformbox-overlay) ${ button }`
+	)
+	.join( ',' );
+
 const THEMES = [
 	{
 		label: 'ブロックテーマ',
@@ -56,6 +74,17 @@ const inlineCss = ( page ) =>
 		);
 
 const occurrences = ( haystack, needle ) => haystack.split( needle ).length - 1;
+
+// The icon is what the visitor sees, so read the fill the SVG path inherits.
+const buttonColors = ( page, selector ) =>
+	page.locator( selector ).evaluateAll( ( buttons ) =>
+		buttons.map( ( button ) => ( {
+			iconFill: window.getComputedStyle(
+				button.querySelector( 'svg path' )
+			).fill,
+			color: window.getComputedStyle( button ).color,
+		} ) )
+	);
 
 const scrimStyles = ( page, selector ) =>
 	page.locator( selector ).evaluateAll( ( scrims ) =>
@@ -212,5 +241,30 @@ for ( const theme of THEMES ) {
 				page.locator( '#reformbox-core-overlay-inline-inline-css' )
 			).toHaveCount( 0 );
 		} );
+
+		for ( const [ variant, expected ] of Object.entries( BUTTON_COLORS ) ) {
+			test( `閉じるボタンは背景色に合わせて白か黒になる（${ variant }）`, async ( {
+				page,
+			} ) => {
+				await open( page, '/', { 'reformbox-e2e-overlay': variant } );
+
+				const reformbox = await buttonColors(
+					page,
+					'.reformbox-overlay .reformbox-close'
+				);
+				expect( reformbox.length ).toBeGreaterThanOrEqual( 4 );
+				for ( const button of reformbox ) {
+					expect( button.iconFill ).toBe( expected.reformbox );
+				}
+
+				const core = await buttonColors( page, CORE_BUTTONS );
+				expect( core.length ).toBeGreaterThanOrEqual( 1 );
+				for ( const button of core ) {
+					expect( button.iconFill ).toBe( expected.core );
+					// Core can show text labels instead of icons.
+					expect( button.color ).toBe( expected.core );
+				}
+			} );
+		}
 	} );
 }

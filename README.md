@@ -82,6 +82,7 @@ When a parent Group already has ReformBox enabled, nested blocks inherit the par
 | Close on Overlay Click | Group, Paragraph, Video with poster image | On / Off |
 
 Global overlay background color and opacity are configured in **WordPress Admin -> Settings -> ReformBox**.
+Once the background differs from the default, the close button turns white or black to stay visible on that color.
 You can also open the same screen from **Plugins -> ReformBox -> Settings**.
 
 ## Requirements
@@ -249,6 +250,7 @@ The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .re
 - Changed the mouse cursor on Group and Paragraph triggers from `zoom-in` to `pointer`. They are buttons that open a card dialog, and in split mode the dialog shows different content, so a magnifier implied an enlargement that never happens. Core image lightboxes and video poster triggers keep `zoom-in`
 - Stopped the lightbox content from showing the `zoom-out` "click to close" cursor, since clicking the content never closed the dialog (core's image lightbox stopped closing on image clicks and dropped the cursor there too, in Gutenberg #78898). Text now shows the text-selection cursor (I-beam) and links the pointer. `zoom-out` stays on the backdrop that closes the dialog, and is dropped there too when "Close on Overlay Click" is turned off
 - Stopped printing the custom overlay background CSS on every page. Once the color or opacity differed from the defaults, the `<style id="reformbox-overlay-inline-inline-css">` block appeared in the `<head>` of all pages, lightbox or not. The ReformBox rules are now attached to the `reformbox-view` stylesheet and print only where a ReformBox lightbox renders; the core image lightbox rule prints only where core renders an image lightbox (`reformbox-core-overlay-inline`). Both block and classic themes are covered
+- Made the close button follow a custom overlay background: it turns white or black, whichever has the higher WCAG contrast with the chosen color. It used to keep the theme's text color, so a dark background hid it. The core image lightbox's close and previous/next buttons follow the core background setting the same way. With the default background, nothing changes
 
 ### 0.3.5
 
