@@ -127,6 +127,14 @@ This generates `reformbox.zip` at the project root, ready to upload in **WordPre
 
 The ZIP intentionally includes both compiled assets and the original `src/`, `package.json`, and `webpack.config.js` files so WordPress.org reviewers can inspect the human-readable source that produced the build output.
 
+Packaging (`npm run release:zip`, `npm run package:zip`, and the `--svn-dir` sync) stops before writing anything when:
+
+- the version declarations disagree (the same check as `npm run check:version`);
+- an entry listed in `files` in `package.json` is missing, such as `build/` before `npm run build`;
+- an entry in the plugin root is neither shipped through `files` nor listed as development-only at the top of `scripts/plugin-zip.js`, so a new file is never dropped from the ZIP by accident. Git-ignored entries are skipped.
+
+On success it prints every packed file, the ZIP size, its SHA-256, and the commit it was built from. A warning lists shipped paths that differ from that commit; the ZIP is still written.
+
 ### WordPress.org Release
 
 For a plugin-directory release:

@@ -127,6 +127,14 @@ npm run release:zip
 
 この ZIP にはコンパイル済みアセットだけでなく、生成元を確認できる `src/`, `package.json`, `webpack.config.js` も含めています。WordPress.org 審査でソースを追える状態を維持するためです。
 
+ZIP の作成（`npm run release:zip` / `npm run package:zip` / `--svn-dir` による同期）は、次の場合に何も書き出さずに中断します。
+
+- バージョンの記載が食い違っている（`npm run check:version` と同じ検査）
+- `package.json` の `files` に書いた項目が存在しない（`npm run build` 前の `build/` など）
+- プラグイン直下に、`files` で同梱するものにも `scripts/plugin-zip.js` 冒頭の開発用一覧にも無い項目がある。新しいファイルが ZIP から黙って落ちるのを防ぐためです。git が無視する項目は対象外です。
+
+成功すると、収録したファイルの一覧、ZIP のサイズ、SHA-256、元にしたコミットを表示します。同梱するパスにそのコミットとの差分があるときは警告を出します（ZIP は作成されます）。
+
 ### WordPress.org リリース
 
 公式ディレクトリ向けにリリースする場合は、次を実行します。
