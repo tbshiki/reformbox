@@ -192,8 +192,15 @@ import './style.css';
 					media.dataset.reformboxLoaded = 'true';
 				}
 
+				/*
+				 * Autoplay is the author's setting, so it follows the visitor's
+				 * motion preference: with prefers-reduced-motion: reduce the
+				 * video opens paused and plays from its controls. Core's video
+				 * block does the same from WP 7.2 (`callbacks.stopAutoplay`).
+				 */
 				if (
 					media.dataset.reformboxAutoplay === 'true' &&
+					! reducedMotionQuery.matches &&
 					typeof media.play === 'function'
 				) {
 					const playResult = media.play();

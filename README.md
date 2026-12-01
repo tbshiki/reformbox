@@ -183,7 +183,7 @@ reformbox/
 - **Split group rendering** - In `split` mode, child `core/group` blocks are mapped into preview/modal output with safe modal fallback
 - **Non-destructive** - No `save()` modifications, so blocks remain valid with or without the plugin active
 - **Lazy loading** - CSS/JS only enqueued when a page contains lightbox-enabled blocks; the same applies to the inline CSS for custom overlay backgrounds
-- **Deferred video loading** - Self-lightbox videos avoid eager preload/autoplay until the overlay is opened
+- **Deferred video loading** - Self-lightbox videos avoid eager preload/autoplay until the overlay is opened. An autoplay video then plays on opening unless the visitor prefers reduced motion
 - **Lightweight frontend** - Vanilla JS with no WordPress dependencies (~2.3 KB minified)
 
 ### Core Layout Reference
@@ -252,6 +252,8 @@ The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .re
 - Stopped printing the custom overlay background CSS on every page. Once the color or opacity differed from the defaults, the `<style id="reformbox-overlay-inline-inline-css">` block appeared in the `<head>` of all pages, lightbox or not. The ReformBox rules are now attached to the `reformbox-view` stylesheet and print only where a ReformBox lightbox renders; the core image lightbox rule prints only where core renders an image lightbox (`reformbox-core-overlay-inline`). Both block and classic themes are covered
 - Made the close button follow a custom overlay background: it turns white or black, whichever has the higher WCAG contrast with the chosen color. It used to keep the theme's text color, so a dark background hid it. The core image lightbox's close and previous/next buttons follow the core background setting the same way. With the default background, nothing changes
 - Prefixed the open/close animation keyframes with `reformbox-` so they no longer share names with the core image lightbox. Only the last `@keyframes` rule with a given name applies page-wide, so on pages with both lightboxes ReformBox's copy overrode core's animation. WordPress 7.2 adds a crop (`clip-path`) to core's zoom, and opening a cropped image showed the whole uncropped image spilling out on the first frame. ReformBox's own animation looks the same
+- Stopped autoplay videos from playing on opening for visitors with `prefers-reduced-motion: reduce`. They open paused (still loaded) and play from their controls. This matches core's Video block, which stops autoplay for these visitors from WordPress 7.2. Videos without autoplay are unchanged
+- Fixed videos with a minimum width or height (the WordPress 7.2 Video block dimensions support, saved as an inline `min-width` / `min-height` on `<video>`) overflowing the lightbox on small screens. The inline size beat the lightbox sizing, so a 375px screen showed a cropped corner with the controls cut off. The lightbox now pins the media box size with `!important`; shadow, duotone and the saved markup are left as they are
 
 ### 0.3.5
 

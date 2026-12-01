@@ -34,7 +34,7 @@ ReformBox extends WordPress Lightbox functionality beyond images. It currently s
 * Group split mode with Preview/Modal slot mapping
 * Safe split fallback: if no Modal slot is assigned, Preview content is used
 * Lazy-loaded assets (CSS/JS only loaded when needed)
-* Self-lightbox videos defer preload/autoplay until opened
+* Self-lightbox videos defer preload/autoplay until opened, and skip autoplay for visitors who prefer reduced motion
 * Core image workflow integration without overriding core image rendering
 * Global overlay background color and opacity controls in Settings > ReformBox
 * Plugin list row includes a Settings action link for quick access
@@ -82,6 +82,8 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * Custom overlay background color and opacity CSS is now printed only on pages with a lightbox: the ReformBox rules where a ReformBox lightbox renders, the core image rule where a core image lightbox renders
 * With a custom overlay background, the close button (and the core image lightbox's previous/next buttons) turns white or black, whichever contrasts more with the chosen color, so it no longer disappears on a dark background
 * The lightbox animations no longer share keyframe names with the core image lightbox, so on pages with both they no longer override core's WordPress 7.2 zoom for cropped images
+* An autoplay video no longer starts playing when its lightbox opens for visitors who prefer reduced motion; it opens paused and plays from its controls, as core's Video block does from WordPress 7.2
+* A video with a minimum width or height (WordPress 7.2) now fits the lightbox on small screens; the inline size used to override the lightbox sizing, leaving a cropped corner with the controls cut off
 
 = 0.3.5 =
 * Preserved `inert` attributes owned by themes, WordPress core, or other plugins when a ReformBox lightbox closes

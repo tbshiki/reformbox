@@ -209,15 +209,21 @@
 	max-height: 90vh;
 }
 
+/* The lightbox owns the media box: view.js sizes it to the viewport. The
+   declarations are !important because the copied block markup can carry an
+   inline size that would otherwise win, e.g. WP 7.2's video min-width /
+   min-height support, saved as `<video style="min-width:900px">`, which left
+   a narrow screen showing a cropped corner with the controls cut off. Only
+   the box size is pinned; shadow, duotone and other looks still apply. */
 .reformbox-overlay--media .reformbox-content video,
 .reformbox-overlay--media .reformbox-content .wp-block-video video,
 .reformbox-overlay--media .reformbox-content .wp-block-image img {
-	height: var(--wp--lightbox-image-height);
-	max-height: calc(100vh - 80px);
-	max-width: calc(100vw - 32px);
-	min-height: var(--wp--lightbox-image-height);
-	min-width: var(--wp--lightbox-image-width);
-	width: var(--wp--lightbox-image-width);
+	height: var(--wp--lightbox-image-height) !important;
+	max-height: calc(100vh - 80px) !important;
+	max-width: calc(100vw - 32px) !important;
+	min-height: var(--wp--lightbox-image-height) !important;
+	min-width: var(--wp--lightbox-image-width) !important;
+	width: var(--wp--lightbox-image-width) !important;
 }
 
 /* ------------------------------------------------------------------
