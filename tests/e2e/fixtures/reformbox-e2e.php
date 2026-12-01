@@ -17,9 +17,15 @@
  *                                     white at 50, core black at 70.
  * - reformbox-e2e-overlay=dark        The other way round: ReformBox black at
  *                                     80, core white at 80.
- * - reformbox-e2e-overlay=faint       Below the 50% where the buttons follow
- *                                     the background: ReformBox black at 49,
- *                                     core black at 30.
+ * - reformbox-e2e-overlay=faint       Too faint for white or black buttons to
+ *                                     keep 3:1 over any page: ReformBox black
+ *                                     at 41 (white takes over at 42), core
+ *                                     black at 30.
+ * - reformbox-e2e-overlay=mid         Mid-tones where neither can either:
+ *                                     ReformBox #757575 at 70, core #404040
+ *                                     at 50.
+ * - reformbox-e2e-overlay=edge        Just past those thresholds: ReformBox
+ *                                     black at 42, core white at 36.
  *
  * @package ReformBox
  */
@@ -52,10 +58,22 @@ $reformbox_e2e_overlays = array(
 		'reformbox_core_overlay_color'   => '#ffffff',
 	),
 	'faint'  => array(
-		'reformbox_overlay_opacity'      => 49,
+		'reformbox_overlay_opacity'      => 41,
 		'reformbox_overlay_color'        => '#000000',
 		'reformbox_core_overlay_opacity' => 30,
 		'reformbox_core_overlay_color'   => '#000000',
+	),
+	'mid'    => array(
+		'reformbox_overlay_opacity'      => 70,
+		'reformbox_overlay_color'        => '#757575',
+		'reformbox_core_overlay_opacity' => 50,
+		'reformbox_core_overlay_color'   => '#404040',
+	),
+	'edge'   => array(
+		'reformbox_overlay_opacity'      => 42,
+		'reformbox_overlay_color'        => '#000000',
+		'reformbox_core_overlay_opacity' => 36,
+		'reformbox_core_overlay_color'   => '#ffffff',
 	),
 );
 

@@ -465,8 +465,8 @@ class ReformBox {
 		// The close button carries both core class names: `wp-lightbox-close-button`
 		// is core's since WP 7.0, `close-button` was core's up to 6.9 and may be
 		// targeted by existing user CSS. Its fill follows the theme's text color
-		// like core's, unless a custom overlay background at 50% opacity or more
-		// sets `--reformbox-close-color` (see get_overlay_icon_color()).
+		// like core's, unless a custom overlay background sets
+		// `--reformbox-close-color` (see get_overlay_icon_color()).
 		return sprintf(
 			'<div class="%1$s" id="%2$s" data-reformbox-dialog-type="%3$s" data-reformbox-overlay-close="%4$s" aria-hidden="true" role="dialog" aria-modal="true" aria-label="%5$s" tabindex="-1">'
 			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--reformbox-close-color, var(--wp--preset--color--contrast, currentColor))">'
@@ -1077,48 +1077,72 @@ class ReformBox {
 	/**
 	 * Pick the close (and prev/next) button color for an overlay background.
 	 *
-	 * From 50% opacity the background color dominates what is behind the
-	 * buttons, so they take white or black from it. Below that the page shows
-	 * through more than the color, and the page is unknown here, so this
-	 * returns '' and the buttons keep the theme's text color, which the theme
-	 * chose to read on its own pages (as in 0.3.5).
+	 * The page shows through the background, and what lies behind the buttons
+	 * is unknown here. A white icon has the least contrast when the page
+	 * behind is white, a black icon when it is black, so each is measured
+	 * against the background blended over that page: if it keeps 3:1 (WCAG's
+	 * minimum for icons) there, it keeps it over any page, images included.
+	 * The blend is rounded toward that worst case, as the browser paints whole
+	 * 8-bit values. Whichever of the two keeps more contrast is used; when
+	 * neither reaches 3:1 (a faint or mid-tone background) this returns '' and
+	 * the buttons keep the theme's text color, which the theme chose to read
+	 * on its own pages (as in 0.3.5). At full opacity both measure the color
+	 * itself, so it picks whichever contrasts more with it.
 	 *
 	 * @param string $hex     Background hex color.
-	 * @param int    $opacity Sanitized background opacity percentage.
+	 * @param int    $opacity Background opacity percentage.
 	 * @return string '#ffffff', '#000000', or '' for the theme's text color.
 	 */
 	private function get_overlay_icon_color( $hex, $opacity ) {
-		$min_opacity = 50;
+		$min_contrast = 3;
+		$hex_value    = ltrim( $this->normalize_hex_color( $hex, '#ffffff' ), '#' );
+		$alpha        = $this->sanitize_opacity( $opacity ) / 100;
+		$over_white   = array();
+		$over_black   = array();
 
-		if ( $opacity < $min_opacity ) {
+		for ( $index = 0; $index < 3; $index++ ) {
+			$channel      = $alpha * hexdec( substr( $hex_value, $index * 2, 2 ) );
+			$over_white[] = min( 255, ceil( $channel + ( 1 - $alpha ) * 255 ) );
+			$over_black[] = floor( $channel );
+		}
+
+		$white_contrast = $this->get_contrast_ratio( 1, $this->get_relative_luminance( $over_white ) );
+		$black_contrast = $this->get_contrast_ratio( 0, $this->get_relative_luminance( $over_black ) );
+
+		if ( max( $white_contrast, $black_contrast ) < $min_contrast ) {
 			return '';
 		}
 
-		return $this->get_contrast_icon_color( $hex );
+		return $white_contrast > $black_contrast ? '#ffffff' : '#000000';
 	}
 
 	/**
-	 * Pick white or black for icons on a background, whichever contrasts more.
+	 * WCAG relative luminance of an sRGB color.
 	 *
-	 * Uses WCAG relative luminance. Contrast with white is 1.05 / (L + 0.05)
-	 * and with black (L + 0.05) / 0.05; they cross at about L = 0.179. Only the
-	 * color counts, not the page showing through it; get_overlay_icon_color()
-	 * decides when the color is opaque enough for that.
-	 *
-	 * @param string $hex Background hex color.
-	 * @return string '#ffffff' or '#000000'.
+	 * @param array<int|float> $channels Red, green and blue, 0 to 255.
+	 * @return float 0 (black) to 1 (white).
 	 */
-	private function get_contrast_icon_color( $hex ) {
-		$hex_value = ltrim( $this->normalize_hex_color( $hex, '#ffffff' ), '#' );
+	private function get_relative_luminance( $channels ) {
 		$luminance = 0;
 
 		foreach ( array( 0.2126, 0.7152, 0.0722 ) as $index => $weight ) {
-			$channel    = hexdec( substr( $hex_value, $index * 2, 2 ) ) / 255;
+			$channel    = $channels[ $index ] / 255;
 			$linear     = $channel <= 0.04045 ? $channel / 12.92 : pow( ( $channel + 0.055 ) / 1.055, 2.4 );
 			$luminance += $weight * $linear;
 		}
 
-		return 1.05 / ( $luminance + 0.05 ) > ( $luminance + 0.05 ) / 0.05 ? '#ffffff' : '#000000';
+		return $luminance;
+	}
+
+	/**
+	 * WCAG contrast ratio between two relative luminances.
+	 *
+	 * @param float $first  Relative luminance.
+	 * @param float $second Relative luminance.
+	 * @return float 1 to 21.
+	 */
+	private function get_contrast_ratio( $first, $second ) {
+		return ( max( $first, $second ) + 0.05 ) / ( min( $first, $second ) + 0.05 );
 	}
 
 	/**
@@ -1171,8 +1195,8 @@ class ReformBox {
 			 * with the theme's text color in a `style` attribute, hence
 			 * `!important` for the white or black that suits the background.
 			 * `color` covers the text labels core can show instead of icons.
-			 * Below 50% opacity they keep core's color (see
-			 * get_overlay_icon_color()).
+			 * When neither keeps 3:1 over any page, they keep core's color
+			 * (see get_overlay_icon_color()).
 			 */
 			$core_css = sprintf(
 				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim{background-color:rgba(%1$s,%2$s)!important;opacity:1}',

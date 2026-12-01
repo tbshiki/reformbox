@@ -30,6 +30,26 @@ const BLACK = 'rgb(0, 0, 0)';
 const BUTTON_COLORS = {
 	custom: { reformbox: BLACK, core: WHITE },
 	dark: { reformbox: WHITE, core: BLACK },
+	// RB-62. Just past the opacity where the icon keeps 3:1 over any page.
+	edge: { reformbox: WHITE, core: BLACK },
+};
+
+/*
+ * RB-58 / RB-62. Backgrounds where neither white nor black keeps 3:1 over
+ * every page that may show through, so the buttons keep the theme's text
+ * color. Each is a color RB-48 alone would give a white icon.
+ */
+const THEME_COLOR_VARIANTS = {
+	// Black just under the 42% where white takes over; core black at 30.
+	faint: {
+		reformbox: 'rgba(0, 0, 0, 0.41)',
+		core: 'rgba(0, 0, 0, 0.3)',
+	},
+	// Mid-tones: #757575 at 70 and #404040 at 50.
+	mid: {
+		reformbox: 'rgba(117, 117, 117, 0.7)',
+		core: 'rgba(64, 64, 64, 0.5)',
+	},
 };
 const CORE_BUTTONS = [
 	'.close-button', // WP 6.4 to 6.9.
@@ -267,61 +287,60 @@ for ( const theme of THEMES ) {
 			} );
 		}
 
-		/*
-		 * RB-58. Below 50% opacity the page behind shows through more than the
-		 * background color, so the buttons keep the theme's text color, as with
-		 * the default settings. `faint` is ReformBox black at 49, just under the
-		 * threshold (`custom` is ReformBox white at 50, just over it), and core
-		 * black at 30.
-		 */
-		test( '背景の不透明度が 50% 未満なら、閉じるボタンは既定の設定と同じ色のまま（faint）', async ( {
-			page,
-		} ) => {
-			// The default settings print no CSS, so this is the theme's own color.
-			await open( page, '/', {} );
-			const baseline = {
-				reformbox: await buttonColors(
-					page,
-					'.reformbox-overlay .reformbox-close'
-				),
-				core: await buttonColors( page, CORE_BUTTONS ),
-			};
-			expect( baseline.reformbox.length ).toBeGreaterThanOrEqual( 4 );
-			expect( baseline.core.length ).toBeGreaterThanOrEqual( 1 );
-			// Guard: RB-48 would pick white for these black backgrounds, so
-			// the test would pass vacuously if the theme's color were white.
-			for ( const button of [
-				...baseline.reformbox,
-				...baseline.core,
-			] ) {
-				expect( button.iconFill ).not.toBe( WHITE );
-			}
-
-			await open( page, '/', { 'reformbox-e2e-overlay': 'faint' } );
-
-			// Guard: the backgrounds themselves still follow the settings.
-			for ( const scrim of await scrimStyles(
+		for ( const [ variant, scrimColors ] of Object.entries(
+			THEME_COLOR_VARIANTS
+		) ) {
+			test( `白も黒もどのページでも 3:1 を保てない背景なら、閉じるボタンは既定の設定と同じ色のまま（${ variant }）`, async ( {
 				page,
-				'.reformbox-overlay .scrim'
-			) ) {
-				expect( scrim.backgroundColor ).toBe( 'rgba(0, 0, 0, 0.49)' );
-			}
-			for ( const scrim of await scrimStyles(
-				page,
-				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim'
-			) ) {
-				expect( scrim.backgroundColor ).toBe( 'rgba(0, 0, 0, 0.3)' );
-			}
+			} ) => {
+				// The default settings print no CSS, so this is the theme's own color.
+				await open( page, '/', {} );
+				const baseline = {
+					reformbox: await buttonColors(
+						page,
+						'.reformbox-overlay .reformbox-close'
+					),
+					core: await buttonColors( page, CORE_BUTTONS ),
+				};
+				expect( baseline.reformbox.length ).toBeGreaterThanOrEqual( 4 );
+				expect( baseline.core.length ).toBeGreaterThanOrEqual( 1 );
+				// Guard: RB-48 alone would pick white for these backgrounds, so
+				// the test would pass vacuously if the theme's color were white.
+				for ( const button of [
+					...baseline.reformbox,
+					...baseline.core,
+				] ) {
+					expect( button.iconFill ).not.toBe( WHITE );
+				}
 
-			expect(
-				await buttonColors(
+				await open( page, '/', { 'reformbox-e2e-overlay': variant } );
+
+				// Guard: the backgrounds themselves still follow the settings.
+				for ( const scrim of await scrimStyles(
 					page,
-					'.reformbox-overlay .reformbox-close'
-				)
-			).toEqual( baseline.reformbox );
-			expect( await buttonColors( page, CORE_BUTTONS ) ).toEqual(
-				baseline.core
-			);
-		} );
+					'.reformbox-overlay .scrim'
+				) ) {
+					expect( scrim.backgroundColor ).toBe(
+						scrimColors.reformbox
+					);
+				}
+				for ( const scrim of await scrimStyles(
+					page,
+					'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim'
+				) ) {
+					expect( scrim.backgroundColor ).toBe( scrimColors.core );
+				}
+
+				expect(
+					await buttonColors(
+						page,
+						'.reformbox-overlay .reformbox-close'
+					)
+				).toEqual( baseline.reformbox );
+				expect( await buttonColors( page, CORE_BUTTONS ) ).toEqual(
+					baseline.core
+				);
+			} );
+		}
 	} );
 }
