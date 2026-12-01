@@ -6,6 +6,8 @@ const { test, expect } = require( '@playwright/test' );
  *
  * - fixture-video-autoplay: `autoplay` in the saved markup. The PHP filter
  *   moves it to data-reformbox-autoplay so the hidden overlay never plays.
+ * - fixture-video-autoplay-no-controls: the same with the video block's
+ *   playback controls turned off, as for a looping GIF-like clip.
  * - fixture-video-min-size: markup as the WP 7.2 editor saves the video
  *   block's min-width / min-height support, an inline style on <video>.
  */
@@ -57,11 +59,11 @@ const playCallsFor = ( page, id ) =>
  * synchronously in the click handler, so it has run once the open class is set.
  */
 const MOTION = [
-	{ reducedMotion: 'no-preference', autoplayCalls: 1 },
-	{ reducedMotion: 'reduce', autoplayCalls: 0 },
+	{ reducedMotion: 'no-preference', autoplayCalls: 1, controlsAdded: false },
+	{ reducedMotion: 'reduce', autoplayCalls: 0, controlsAdded: true },
 ];
 
-for ( const { reducedMotion, autoplayCalls } of MOTION ) {
+for ( const { reducedMotion, autoplayCalls, controlsAdded } of MOTION ) {
 	test.describe( `自動再生（prefers-reduced-motion: ${ reducedMotion }）`, () => {
 		test.use( { reducedMotion } );
 
@@ -90,11 +92,45 @@ for ( const { reducedMotion, autoplayCalls } of MOTION ) {
 			expect( await playCallsFor( page, 'fixture-video-autoplay' ) ).toBe(
 				autoplayCalls
 			);
-			// It still loads, so the visitor can play it from its controls.
+			// load() has run; how much the browser fetches is up to it.
 			await expect( video ).toHaveAttribute(
 				'data-reformbox-loaded',
 				'true'
 			);
+		} );
+
+		/*
+		 * RB-57. Paused for reduced motion, a video saved without controls
+		 * would have no way to play, so it gets them, and with them a place in
+		 * the focus trap. Without reduced motion it plays and keeps the
+		 * author's look.
+		 */
+		test( `コントロールの無い autoplay の動画は、開くと play() が ${ autoplayCalls } 回・コントロールを${
+			controlsAdded ? '足す' : '足さない'
+		}`, async ( { page } ) => {
+			const id = 'fixture-video-autoplay-no-controls';
+			const overlay = overlayFor( page, id );
+			const video = overlay.locator( 'video' );
+			const closeButton = overlay.locator( '.reformbox-close' );
+
+			// As saved: no controls.
+			await expect( video ).not.toHaveAttribute( 'controls' );
+
+			await triggerFor( page, id ).click();
+			await expect( overlay ).toHaveClass( /reformbox-active/ );
+
+			expect( await playCallsFor( page, id ) ).toBe( autoplayCalls );
+			if ( controlsAdded ) {
+				await expect( video ).toHaveAttribute( 'controls' );
+			} else {
+				await expect( video ).not.toHaveAttribute( 'controls' );
+			}
+
+			// Keyboard: Tab from the close button reaches the video only when
+			// it has controls; otherwise the trap wraps to the close button.
+			await expect( closeButton ).toBeFocused();
+			await page.keyboard.press( 'Tab' );
+			await expect( controlsAdded ? video : closeButton ).toBeFocused();
 		} );
 
 		test( 'autoplay の無い動画は開いても play() を呼ばない', async ( {

@@ -266,5 +266,62 @@ for ( const theme of THEMES ) {
 				}
 			} );
 		}
+
+		/*
+		 * RB-58. Below 50% opacity the page behind shows through more than the
+		 * background color, so the buttons keep the theme's text color, as with
+		 * the default settings. `faint` is ReformBox black at 49, just under the
+		 * threshold (`custom` is ReformBox white at 50, just over it), and core
+		 * black at 30.
+		 */
+		test( '背景の不透明度が 50% 未満なら、閉じるボタンは既定の設定と同じ色のまま（faint）', async ( {
+			page,
+		} ) => {
+			// The default settings print no CSS, so this is the theme's own color.
+			await open( page, '/', {} );
+			const baseline = {
+				reformbox: await buttonColors(
+					page,
+					'.reformbox-overlay .reformbox-close'
+				),
+				core: await buttonColors( page, CORE_BUTTONS ),
+			};
+			expect( baseline.reformbox.length ).toBeGreaterThanOrEqual( 4 );
+			expect( baseline.core.length ).toBeGreaterThanOrEqual( 1 );
+			// Guard: RB-48 would pick white for these black backgrounds, so
+			// the test would pass vacuously if the theme's color were white.
+			for ( const button of [
+				...baseline.reformbox,
+				...baseline.core,
+			] ) {
+				expect( button.iconFill ).not.toBe( WHITE );
+			}
+
+			await open( page, '/', { 'reformbox-e2e-overlay': 'faint' } );
+
+			// Guard: the backgrounds themselves still follow the settings.
+			for ( const scrim of await scrimStyles(
+				page,
+				'.reformbox-overlay .scrim'
+			) ) {
+				expect( scrim.backgroundColor ).toBe( 'rgba(0, 0, 0, 0.49)' );
+			}
+			for ( const scrim of await scrimStyles(
+				page,
+				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim'
+			) ) {
+				expect( scrim.backgroundColor ).toBe( 'rgba(0, 0, 0, 0.3)' );
+			}
+
+			expect(
+				await buttonColors(
+					page,
+					'.reformbox-overlay .reformbox-close'
+				)
+			).toEqual( baseline.reformbox );
+			expect( await buttonColors( page, CORE_BUTTONS ) ).toEqual(
+				baseline.core
+			);
+		} );
 	} );
 }

@@ -17,6 +17,9 @@
  *                                     white at 50, core black at 70.
  * - reformbox-e2e-overlay=dark        The other way round: ReformBox black at
  *                                     80, core white at 80.
+ * - reformbox-e2e-overlay=faint       Below the 50% where the buttons follow
+ *                                     the background: ReformBox black at 49,
+ *                                     core black at 30.
  *
  * @package ReformBox
  */
@@ -47,6 +50,12 @@ $reformbox_e2e_overlays = array(
 		'reformbox_overlay_color'        => '#000000',
 		'reformbox_core_overlay_opacity' => 80,
 		'reformbox_core_overlay_color'   => '#ffffff',
+	),
+	'faint'  => array(
+		'reformbox_overlay_opacity'      => 49,
+		'reformbox_overlay_color'        => '#000000',
+		'reformbox_core_overlay_opacity' => 30,
+		'reformbox_core_overlay_color'   => '#000000',
 	),
 );
 

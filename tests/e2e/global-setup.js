@@ -15,7 +15,7 @@ module.exports = async ( config ) => {
 		{ path: '/reformbox-fixtures/', marker: 'fixture-dup' },
 		{ path: '/reformbox-plain/', marker: 'fixture-plain' },
 		{ path: '/reformbox-core-image/', marker: 'fixture-core-image' },
-		{ path: '/reformbox-media/', marker: 'fixture-video-min-size' },
+		{ path: '/reformbox-media/', marker: 'fixture-video-autoplay-no-controls' },
 		// The classic theme and the query-string switches come from tests/e2e/fixtures.
 		{ path: '/?reformbox-e2e-theme=classic', marker: 'reformbox-e2e-classic' },
 	];

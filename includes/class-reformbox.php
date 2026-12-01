@@ -465,8 +465,8 @@ class ReformBox {
 		// The close button carries both core class names: `wp-lightbox-close-button`
 		// is core's since WP 7.0, `close-button` was core's up to 6.9 and may be
 		// targeted by existing user CSS. Its fill follows the theme's text color
-		// like core's, unless a custom overlay background sets
-		// `--reformbox-close-color` (see get_overlay_css()).
+		// like core's, unless a custom overlay background at 50% opacity or more
+		// sets `--reformbox-close-color` (see get_overlay_icon_color()).
 		return sprintf(
 			'<div class="%1$s" id="%2$s" data-reformbox-dialog-type="%3$s" data-reformbox-overlay-close="%4$s" aria-hidden="true" role="dialog" aria-modal="true" aria-label="%5$s" tabindex="-1">'
 			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--reformbox-close-color, var(--wp--preset--color--contrast, currentColor))">'
@@ -1075,11 +1075,35 @@ class ReformBox {
 	}
 
 	/**
+	 * Pick the close (and prev/next) button color for an overlay background.
+	 *
+	 * From 50% opacity the background color dominates what is behind the
+	 * buttons, so they take white or black from it. Below that the page shows
+	 * through more than the color, and the page is unknown here, so this
+	 * returns '' and the buttons keep the theme's text color, which the theme
+	 * chose to read on its own pages (as in 0.3.5).
+	 *
+	 * @param string $hex     Background hex color.
+	 * @param int    $opacity Sanitized background opacity percentage.
+	 * @return string '#ffffff', '#000000', or '' for the theme's text color.
+	 */
+	private function get_overlay_icon_color( $hex, $opacity ) {
+		$min_opacity = 50;
+
+		if ( $opacity < $min_opacity ) {
+			return '';
+		}
+
+		return $this->get_contrast_icon_color( $hex );
+	}
+
+	/**
 	 * Pick white or black for icons on a background, whichever contrasts more.
 	 *
 	 * Uses WCAG relative luminance. Contrast with white is 1.05 / (L + 0.05)
 	 * and with black (L + 0.05) / 0.05; they cross at about L = 0.179. Only the
-	 * color counts: at low opacity the page shows through, which is unknown here.
+	 * color counts, not the page showing through it; get_overlay_icon_color()
+	 * decides when the color is opaque enough for that.
 	 *
 	 * @param string $hex Background hex color.
 	 * @return string '#ffffff' or '#000000'.
@@ -1147,29 +1171,41 @@ class ReformBox {
 			 * with the theme's text color in a `style` attribute, hence
 			 * `!important` for the white or black that suits the background.
 			 * `color` covers the text labels core can show instead of icons.
+			 * Below 50% opacity they keep core's color (see
+			 * get_overlay_icon_color()).
 			 */
 			$core_css = sprintf(
-				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim{background-color:rgba(%1$s,%2$s)!important;opacity:1}'
-				. '.wp-lightbox-overlay:not(.reformbox-overlay) .close-button,'
-				. '.wp-lightbox-overlay:not(.reformbox-overlay) .wp-lightbox-close-button,'
-				. '.wp-lightbox-overlay:not(.reformbox-overlay) .wp-lightbox-navigation-button{fill:%3$s!important;color:%3$s!important}',
+				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim{background-color:rgba(%1$s,%2$s)!important;opacity:1}',
 				$this->get_color_rgb( $core_color ),
-				$this->get_opacity_alpha( $core_opacity ),
-				$this->get_contrast_icon_color( $core_color )
+				$this->get_opacity_alpha( $core_opacity )
 			);
+
+			$core_icon_color = $this->get_overlay_icon_color( $core_color, $core_opacity );
+			if ( '' !== $core_icon_color ) {
+				$core_css .= sprintf(
+					'.wp-lightbox-overlay:not(.reformbox-overlay) .close-button,'
+					. '.wp-lightbox-overlay:not(.reformbox-overlay) .wp-lightbox-close-button,'
+					. '.wp-lightbox-overlay:not(.reformbox-overlay) .wp-lightbox-navigation-button{fill:%1$s!important;color:%1$s!important}',
+					$core_icon_color
+				);
+			}
 		}
 
 		if ( $default_overlay_opacity !== $overlay_opacity || $default_overlay_color !== $overlay_color ) {
-			$overlay_rgb   = $this->get_color_rgb( $overlay_color );
-			$overlay_alpha = $this->get_opacity_alpha( $overlay_opacity );
+			$overlay_rgb        = $this->get_color_rgb( $overlay_color );
+			$overlay_alpha      = $this->get_opacity_alpha( $overlay_opacity );
+			$overlay_icon_color = $this->get_overlay_icon_color( $overlay_color, $overlay_opacity );
 
-			$reformbox_css = sprintf(
-				'.reformbox-overlay{--reformbox-close-color:%3$s}'
-				. '.reformbox-overlay .scrim{--reformbox-overlay-rgb:%1$s;--reformbox-overlay-alpha:%2$s;background-color:rgba(%1$s,%2$s)!important}'
+			// Without the variable, the close button falls back to the theme's text color.
+			if ( '' !== $overlay_icon_color ) {
+				$reformbox_css = sprintf( '.reformbox-overlay{--reformbox-close-color:%s}', $overlay_icon_color );
+			}
+
+			$reformbox_css .= sprintf(
+				'.reformbox-overlay .scrim{--reformbox-overlay-rgb:%1$s;--reformbox-overlay-alpha:%2$s;background-color:rgba(%1$s,%2$s)!important}'
 				. '.reformbox-overlay[data-reformbox-dialog-type="content"] .scrim{background-color:rgba(%1$s,%2$s)!important}',
 				$overlay_rgb,
-				$overlay_alpha,
-				$this->get_contrast_icon_color( $overlay_color )
+				$overlay_alpha
 			);
 		}
 

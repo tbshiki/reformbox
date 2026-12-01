@@ -192,17 +192,25 @@ import './style.css';
 					media.dataset.reformboxLoaded = 'true';
 				}
 
+				if ( media.dataset.reformboxAutoplay !== 'true' ) {
+					return;
+				}
+
 				/*
 				 * Autoplay is the author's setting, so it follows the visitor's
 				 * motion preference: with prefers-reduced-motion: reduce the
 				 * video opens paused and plays from its controls. Core's video
 				 * block does the same from WP 7.2 (`callbacks.stopAutoplay`).
+				 * A video saved without controls gets them here, or it could not
+				 * be played at all; the property sets the attribute, so the
+				 * focus trap's `video[controls]` reaches it too.
 				 */
-				if (
-					media.dataset.reformboxAutoplay === 'true' &&
-					! reducedMotionQuery.matches &&
-					typeof media.play === 'function'
-				) {
+				if ( reducedMotionQuery.matches ) {
+					media.controls = true;
+					return;
+				}
+
+				if ( typeof media.play === 'function' ) {
 					const playResult = media.play();
 					if ( typeof playResult?.catch === 'function' ) {
 						playResult.catch( () => {} );
