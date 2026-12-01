@@ -36,8 +36,9 @@ const BUTTON_COLORS = {
 
 /*
  * RB-58 / RB-62. Backgrounds where neither white nor black keeps 3:1 over
- * every page that may show through, so the buttons keep the theme's text
- * color. Each is a color RB-48 alone would give a white icon.
+ * every page that may show through, so no button color is printed and the
+ * buttons keep the color they have with the default background. Each is a
+ * color RB-48 alone would give a white or black icon.
  */
 const THEME_COLOR_VARIANTS = {
 	// Black just under the 42% where white takes over; core black at 30.
@@ -50,7 +51,18 @@ const THEME_COLOR_VARIANTS = {
 		reformbox: 'rgba(117, 117, 117, 0.7)',
 		core: 'rgba(64, 64, 64, 0.5)',
 	},
+	// Short of 3:1 only once the blend is rounded toward the worst case (the
+	// browser paints whole 8-bit values): white at 35 for the black icon,
+	// #020202 at 42 for the white one. Unrounded, both would get an icon.
+	rounding: {
+		reformbox: 'rgba(255, 255, 255, 0.35)',
+		core: 'rgba(2, 2, 2, 0.42)',
+	},
 };
+
+// The rules that color the buttons (see get_overlay_css()).
+const CLOSE_COLOR_RULE = '--reformbox-close-color:';
+const CORE_BUTTON_RULE = '.wp-lightbox-navigation-button{fill:';
 const CORE_BUTTONS = [
 	'.close-button', // WP 6.4 to 6.9.
 	'.wp-lightbox-close-button', // WP 7.0+.
@@ -293,7 +305,7 @@ for ( const theme of THEMES ) {
 			test( `白も黒もどのページでも 3:1 を保てない背景なら、閉じるボタンは既定の設定と同じ色のまま（${ variant }）`, async ( {
 				page,
 			} ) => {
-				// The default settings print no CSS, so this is the theme's own color.
+				// The default settings print no CSS, so this is the default color.
 				await open( page, '/', {} );
 				const baseline = {
 					reformbox: await buttonColors(
@@ -304,16 +316,14 @@ for ( const theme of THEMES ) {
 				};
 				expect( baseline.reformbox.length ).toBeGreaterThanOrEqual( 4 );
 				expect( baseline.core.length ).toBeGreaterThanOrEqual( 1 );
-				// Guard: RB-48 alone would pick white for these backgrounds, so
-				// the test would pass vacuously if the theme's color were white.
-				for ( const button of [
-					...baseline.reformbox,
-					...baseline.core,
-				] ) {
-					expect( button.iconFill ).not.toBe( WHITE );
-				}
-
 				await open( page, '/', { 'reformbox-e2e-overlay': variant } );
+
+				// No button color is printed. This, not the colors below, is
+				// what fails if the decision is wrong: a theme's default color
+				// may itself be black or white (WP 7.2's Ipsum is near black).
+				const css = await inlineCss( page );
+				expect( occurrences( css, CLOSE_COLOR_RULE ) ).toBe( 0 );
+				expect( occurrences( css, CORE_BUTTON_RULE ) ).toBe( 0 );
 
 				// Guard: the backgrounds themselves still follow the settings.
 				for ( const scrim of await scrimStyles(

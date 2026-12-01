@@ -1085,13 +1085,14 @@ class ReformBox {
 	 * The blend is rounded toward that worst case, as the browser paints whole
 	 * 8-bit values. Whichever of the two keeps more contrast is used; when
 	 * neither reaches 3:1 (a faint or mid-tone background) this returns '' and
-	 * the buttons keep the theme's text color, which the theme chose to read
-	 * on its own pages (as in 0.3.5). At full opacity both measure the color
+	 * the buttons keep the color they have with the default background (as in
+	 * 0.3.5): the theme's text color for core's buttons, the theme's `contrast`
+	 * preset or ReformBox's #111 for the ReformBox close button. At full opacity both measure the color
 	 * itself, so it picks whichever contrasts more with it.
 	 *
 	 * @param string $hex     Background hex color.
 	 * @param int    $opacity Background opacity percentage.
-	 * @return string '#ffffff', '#000000', or '' for the theme's text color.
+	 * @return string '#ffffff', '#000000', or '' to keep the default color.
 	 */
 	private function get_overlay_icon_color( $hex, $opacity ) {
 		$min_contrast = 3;
@@ -1220,7 +1221,7 @@ class ReformBox {
 			$overlay_alpha      = $this->get_opacity_alpha( $overlay_opacity );
 			$overlay_icon_color = $this->get_overlay_icon_color( $overlay_color, $overlay_opacity );
 
-			// Without the variable, the close button falls back to the theme's text color.
+			// Without the variable, the close button keeps its default color.
 			if ( '' !== $overlay_icon_color ) {
 				$reformbox_css = sprintf( '.reformbox-overlay{--reformbox-close-color:%s}', $overlay_icon_color );
 			}

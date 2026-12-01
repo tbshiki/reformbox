@@ -26,6 +26,10 @@
  *                                     at 50.
  * - reformbox-e2e-overlay=edge        Just past those thresholds: ReformBox
  *                                     black at 42, core white at 36.
+ * - reformbox-e2e-overlay=rounding    Short of 3:1 only once the blend is
+ *                                     rounded toward the worst case:
+ *                                     ReformBox white at 35, core #020202 at
+ *                                     42.
  *
  * @package ReformBox
  */
@@ -45,35 +49,41 @@ if ( isset( $_GET['reformbox-e2e-late-styles'] ) && 'footer' === $_GET['reformbo
 }
 
 $reformbox_e2e_overlays = array(
-	'custom' => array(
+	'custom'   => array(
 		'reformbox_overlay_opacity'      => 50,
 		'reformbox_overlay_color'        => '#ffffff',
 		'reformbox_core_overlay_opacity' => 70,
 		'reformbox_core_overlay_color'   => '#000000',
 	),
-	'dark'   => array(
+	'dark'     => array(
 		'reformbox_overlay_opacity'      => 80,
 		'reformbox_overlay_color'        => '#000000',
 		'reformbox_core_overlay_opacity' => 80,
 		'reformbox_core_overlay_color'   => '#ffffff',
 	),
-	'faint'  => array(
+	'faint'    => array(
 		'reformbox_overlay_opacity'      => 41,
 		'reformbox_overlay_color'        => '#000000',
 		'reformbox_core_overlay_opacity' => 30,
 		'reformbox_core_overlay_color'   => '#000000',
 	),
-	'mid'    => array(
+	'mid'      => array(
 		'reformbox_overlay_opacity'      => 70,
 		'reformbox_overlay_color'        => '#757575',
 		'reformbox_core_overlay_opacity' => 50,
 		'reformbox_core_overlay_color'   => '#404040',
 	),
-	'edge'   => array(
+	'edge'     => array(
 		'reformbox_overlay_opacity'      => 42,
 		'reformbox_overlay_color'        => '#000000',
 		'reformbox_core_overlay_opacity' => 36,
 		'reformbox_core_overlay_color'   => '#ffffff',
+	),
+	'rounding' => array(
+		'reformbox_overlay_opacity'      => 35,
+		'reformbox_overlay_color'        => '#ffffff',
+		'reformbox_core_overlay_opacity' => 42,
+		'reformbox_core_overlay_color'   => '#020202',
 	),
 );
 
