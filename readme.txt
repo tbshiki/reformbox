@@ -81,6 +81,7 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * The lightbox content no longer shows the "click to close" cursor, which only appears on the backdrop that actually closes the dialog
 * Custom overlay background color and opacity CSS is now printed only on pages with a lightbox: the ReformBox rules where a ReformBox lightbox renders, the core image rule where a core image lightbox renders
 * With a custom overlay background, the close button (and the core image lightbox's previous/next buttons) turns white or black, whichever contrasts more with the chosen color, so it no longer disappears on a dark background
+* The lightbox animations no longer share keyframe names with the core image lightbox, so on pages with both they no longer override core's WordPress 7.2 zoom for cropped images
 
 = 0.3.5 =
 * Preserved `inert` attributes owned by themes, WordPress core, or other plugins when a ReformBox lightbox closes

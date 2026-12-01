@@ -224,6 +224,11 @@
  * Animations
  * ----------------------------------------------------------------*/
 
+/* The keyframes mirror core's image lightbox but carry a `reformbox-` prefix.
+   Only the last @keyframes rule with a given name applies, page-wide, so
+   sharing core's names let whichever stylesheet printed last animate both
+   lightboxes. WP 7.2 added a `clip-path` to core's zoom keyframes for cropped
+   thumbnails, which ReformBox's copy dropped from core's animation. */
 @media (prefers-reduced-motion: no-preference) {
 
 	.reformbox-overlay.reformbox-animation-zoom.reformbox-active {
@@ -233,11 +238,11 @@
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.reformbox-active .reformbox-lightbox-container {
-		animation: lightbox-zoom-in 0.4s;
+		animation: reformbox-lightbox-zoom-in 0.4s;
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.reformbox-active .scrim {
-		animation: turn-on-visibility 0.4s forwards;
+		animation: reformbox-turn-on-visibility 0.4s forwards;
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.show-closing-animation:not(.reformbox-active) {
@@ -245,15 +250,15 @@
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.show-closing-animation:not(.reformbox-active) .reformbox-lightbox-container {
-		animation: lightbox-zoom-out 0.4s forwards;
+		animation: reformbox-lightbox-zoom-out 0.4s forwards;
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.show-closing-animation:not(.reformbox-active) .scrim {
-		animation: turn-off-visibility 0.4s forwards;
+		animation: reformbox-turn-off-visibility 0.4s forwards;
 	}
 }
 
-@keyframes turn-on-visibility {
+@keyframes reformbox-turn-on-visibility {
 
 	0% {
 		opacity: 0;
@@ -264,7 +269,7 @@
 	}
 }
 
-@keyframes turn-off-visibility {
+@keyframes reformbox-turn-off-visibility {
 
 	0% {
 		opacity: 1;
@@ -282,7 +287,7 @@
 	}
 }
 
-@keyframes lightbox-zoom-in {
+@keyframes reformbox-lightbox-zoom-in {
 
 	0% {
 		transform: translate(calc((-100vw + var(--wp--lightbox-scrollbar-width, 0px)) / 2 + var(--wp--lightbox-initial-left-position, 0px)), calc(-50vh + var(--wp--lightbox-initial-top-position, 0px))) scale(var(--wp--lightbox-scale, 1));
@@ -293,7 +298,7 @@
 	}
 }
 
-@keyframes lightbox-zoom-out {
+@keyframes reformbox-lightbox-zoom-out {
 
 	0% {
 		transform: translate(-50%, -50%) scale(1);
