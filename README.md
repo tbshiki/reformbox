@@ -247,6 +247,7 @@ The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .re
 
 ### 0.3.6
 
+- Verified the plugin against WordPress 7.2 (front end, editor, and core image lightbox delegation) and raised `Tested up to` to 7.2
 - Changed the mouse cursor on Group and Paragraph triggers from `zoom-in` to `pointer`. They are buttons that open a card dialog, and in split mode the dialog shows different content, so a magnifier implied an enlargement that never happens. Core image lightboxes and video poster triggers keep `zoom-in`
 - Stopped the lightbox content from showing the `zoom-out` "click to close" cursor, since clicking the content never closed the dialog (core's image lightbox stopped closing on image clicks and dropped the cursor there too, in Gutenberg #78898). Text now shows the text-selection cursor (I-beam) and links the pointer. `zoom-out` stays on the backdrop that closes the dialog, and is dropped there too when "Close on Overlay Click" is turned off
 - Stopped printing the custom overlay background CSS on every page. Once the color or opacity differed from the defaults, the `<style id="reformbox-overlay-inline-inline-css">` block appeared in the `<head>` of all pages, lightbox or not. The ReformBox rules are now attached to the `reformbox-view` stylesheet and print only where a ReformBox lightbox renders; the core image lightbox rule prints only where core renders an image lightbox (`reformbox-core-overlay-inline`). Both block and classic themes are covered

@@ -2,7 +2,7 @@
 Contributors: tbshiki
 Tags: lightbox, modal, gutenberg, blocks, popup
 Requires at least: 6.4
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 0.3.6
 License: GPLv2 or later
@@ -77,6 +77,7 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 == Changelog ==
 
 = 0.3.6 =
+* Verified against WordPress 7.2 and updated the tested-up-to version
 * Group and Paragraph triggers now show the pointer cursor instead of the magnifier, since they open a dialog rather than enlarge an image; video and core image lightboxes keep the magnifier
 * The lightbox content no longer shows the "click to close" cursor, which only appears on the backdrop that actually closes the dialog
 * Custom overlay background color and opacity CSS is now printed only on pages with a lightbox: the ReformBox rules where a ReformBox lightbox renders, the core image rule where a core image lightbox renders
