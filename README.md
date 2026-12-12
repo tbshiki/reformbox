@@ -254,6 +254,7 @@ The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .re
 - Changed how blocks inside a ReformBox Group follow it. The editor no longer rewrites their attributes: they keep their own ReformBox and core image lightbox settings, their controls show as off and disabled while the parent is enabled, and the PHP filters ignore the settings for as long as it is. Disable the parent and they apply again. A video without a poster is handled the same way
 - Fixed undo in the editor. The attribute rewrites above, and the automatic ReformBox ID assignment, were recorded as undo steps that immediately re-applied themselves, so undo could not get past enabling a Group that contains lightbox blocks, removing a video's poster, or duplicating a lightbox block. A post that already held an enabled block inside an enabled Group also became unsaved just by being opened
 - Fixed nested lightboxes on the front end. A post written by hand, or saved before the editor guarded against it, could hold an enabled block inside an enabled Group; it rendered a trigger inside the trigger and repeated the overlay inside the dialog
+- Removed the outdated translation template (.pot) from the plugin. Translations are delivered by WordPress.org language packs, as before
 
 ### 0.3.6
 
