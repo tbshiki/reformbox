@@ -96,40 +96,5 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * An autoplay video no longer starts playing when its lightbox opens for visitors who prefer reduced motion, as core's Video block does from WordPress 7.2; it opens paused and plays from its controls, which are shown even if the video was saved without them
 * A video with a minimum width or height (WordPress 7.2) now fits the lightbox on small screens; the inline size used to override the lightbox sizing, leaving a cropped corner with the controls cut off
 
-= 0.3.5 =
-* Preserved `inert` attributes owned by themes, WordPress core, or other plugins when a ReformBox lightbox closes
-* Expanded the focus trap to media controls, iframes, summary elements, and editable content while excluding disabled, hidden, inert, and negative-tabindex elements
-* Updated development dependencies to reduce known build-tool vulnerabilities; the distributed WordPress plugin continues to have no runtime npm dependencies
-
-= 0.3.4 =
-* Verified against WordPress 7.1 and updated the tested-up-to version
-* Made the page behind an open lightbox inert, so screen readers and keyboard focus stay inside the dialog (same approach as the core image lightbox)
-* Fixed the overlay opacity setting being ignored on pages that also load core's image lightbox styles; video overlays could turn fully opaque there
-* Fixed lightbox dialogs being nearly edge-to-edge on phone widths; the gutter is now a consistent 16px at every viewport width
-* Fixed short content collapsing into a very narrow dialog box
-* Added WordPress 7.1's `wp-lightbox-close-button` class to the close button so it keeps matching the core lightbox design
-
-= 0.3.3 =
-* Unified ReformBox overlay controls into a single background color + opacity setting
-* Improved consistency of overlay background rendering across ReformBox lightboxes
-* Kept WordPress core lightbox appearance override separate from ReformBox overlay controls
-
-= 0.3.2 =
-* Improved overlay styling and close behavior to avoid unintended interactions with page content and WordPress core lightbox instances
-
-= 0.3.1 =
-* Clarified Image and Video lightbox behavior in the plugin documentation
-
-= 0.3.0 =
-* Improved internal code quality and release preparation for the plugin
-
-= 0.2.0 =
-* Added Group split mode and refined lightbox behavior for content and media blocks
-
-= 0.1.0 =
-* Initial release
-* Group block as lightbox container
-* Image/Video block self-lightbox
-* Paragraph block as self-lightbox
-* Core-aligned zoom animation
-* Keyboard and accessibility support
+= Older versions =
+See [changelog.txt](https://github.com/tbshiki/reformbox/blob/main/changelog.txt), which is also included in the plugin.
