@@ -250,6 +250,94 @@ test( 'フォーカストラップ: 無効・非表示要素を飛ばして vide
  * the way. Reduced motion is what removes that animation, which is why these
  * run with it forced on.
  */
+/*
+ * Pressing a key that is already down sends keydown with repeat set, which is
+ * what a held key does. Opening moves focus to the close button and closing
+ * moves it back to the trigger, so a held Enter used to bounce between the two.
+ */
+for ( const key of [ 'Enter', 'Space' ] ) {
+	test( `キーリピート: ${ key } を押し続けても 1 回だけ開き、開いたままになる`, async ( {
+		page,
+	} ) => {
+		const overlay = overlayFor( page, 'demo-group-same' );
+		const closeButton = overlay.locator( '.reformbox-close' );
+
+		await triggerFor( page, 'demo-group-same' ).focus();
+		for ( let press = 1; press <= 6; press++ ) {
+			await page.keyboard.down( key );
+		}
+
+		await expect( overlay ).toHaveAttribute( 'aria-hidden', 'false' );
+		await expect( closeButton ).toBeFocused();
+
+		// Releasing over the close button must not press it either.
+		await page.keyboard.up( key );
+		await expect( overlay ).toHaveAttribute( 'aria-hidden', 'false' );
+
+		// A new press on the close button still closes.
+		await page.keyboard.press( key );
+		await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
+	} );
+}
+
+test( 'キーリピート: 閉じるボタンで Enter を押し続けても、閉じたあとに開き直さない', async ( {
+	page,
+} ) => {
+	const overlay = overlayFor( page, 'demo-group-same' );
+	const trigger = triggerFor( page, 'demo-group-same' );
+
+	await trigger.click();
+	await expect( overlay.locator( '.reformbox-close' ) ).toBeFocused();
+
+	for ( let press = 1; press <= 6; press++ ) {
+		await page.keyboard.down( 'Enter' );
+	}
+
+	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
+	await expect( trigger ).toBeFocused();
+
+	await page.keyboard.up( 'Enter' );
+	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
+} );
+
+test( 'フォーカス復帰: 画面より高いトリガーを閉じても、スクロール位置が動かない', async ( {
+	page,
+} ) => {
+	const overlay = overlayFor( page, 'demo-group-same' );
+	const trigger = triggerFor( page, 'demo-group-same' );
+
+	// Taller than the viewport, with its top 1000px scrolled out of view.
+	const before = await trigger.evaluate( ( element ) => {
+		element.style.minHeight = '1500px';
+		const top = element.getBoundingClientRect().top + window.scrollY;
+		window.scrollTo( { top: top + 1000, behavior: 'instant' } );
+		const rect = element.getBoundingClientRect();
+		return { scrollY: window.scrollY, top: rect.top, left: rect.left };
+	} );
+	expect( before.top ).toBeLessThan( -900 );
+
+	// locator.click() would first scroll the trigger's centre into view.
+	await page.mouse.click( before.left + 10, 100 );
+	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'false' );
+
+	await page.keyboard.press( 'Escape' );
+	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
+	await expect( trigger ).toBeFocused();
+
+	// Let any scroll the focus call started settle before reading.
+	const after = await page.evaluate(
+		() =>
+			new Promise( ( resolve ) =>
+				window.requestAnimationFrame( () =>
+					window.requestAnimationFrame( () =>
+						resolve( window.scrollY )
+					)
+				)
+			)
+	);
+	expect( after ).toBe( before.scrollY );
+} );
+
 test.describe( 'scrim の不透明度', () => {
 	test.use( { reducedMotion: 'reduce' } );
 

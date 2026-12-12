@@ -675,6 +675,20 @@ class ReformBox {
 		);
 	}
 
+	/**
+	 * Whether a block rendered nothing.
+	 *
+	 * Core's block visibility and other plugins' `render_block` filters can empty
+	 * a block before the `render_block_{name}` filters run. Such a block gets no
+	 * lightbox: no id is reserved for it and no assets are enqueued.
+	 *
+	 * @param mixed $block_content Rendered block content.
+	 * @return bool
+	 */
+	private function is_empty_output( $block_content ) {
+		return '' === trim( (string) $block_content );
+	}
+
 	// render_block callbacks.
 
 	/**
@@ -685,7 +699,7 @@ class ReformBox {
 	 * @return string
 	 */
 	public function render_container_block( $block_content, $block ) {
-		if ( empty( $block['attrs']['reformboxEnabled'] ) ) {
+		if ( empty( $block['attrs']['reformboxEnabled'] ) || $this->is_empty_output( $block_content ) ) {
 			return $block_content;
 		}
 
@@ -720,7 +734,7 @@ class ReformBox {
 	 * @return string
 	 */
 	public function render_video_block( $block_content, $block ) {
-		if ( ! empty( $block['attrs']['reformboxEnabled'] ) ) {
+		if ( ! empty( $block['attrs']['reformboxEnabled'] ) && ! $this->is_empty_output( $block_content ) ) {
 			if ( '' === $this->get_video_poster_url( $block_content, $block['attrs'] ?? array() ) ) {
 				return $block_content;
 			}
@@ -756,7 +770,7 @@ class ReformBox {
 	 * @return string
 	 */
 	public function render_trigger_block( $block_content, $block ) {
-		if ( ! empty( $block['attrs']['reformboxEnabled'] ) ) {
+		if ( ! empty( $block['attrs']['reformboxEnabled'] ) && ! $this->is_empty_output( $block_content ) ) {
 			$id = $this->get_reformbox_id( $block['attrs'] );
 			if ( '' === $id ) {
 				return $block_content;
