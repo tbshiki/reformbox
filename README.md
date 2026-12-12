@@ -69,7 +69,7 @@ For **Image** blocks, "Enable Core Image Lightbox" in the ReformBox panel only t
 For **Group** blocks, you can choose `Display Mode`: `Same` (legacy behavior) or `Split` (assign direct child Group blocks to `Preview` / `Modal` slots).
 In `Split` mode, direct child Groups set to `Preview` render in-page, `Modal` groups render inside the overlay, and unassigned child Groups (`none`) are rendered in both. If modal content is still empty, ReformBox falls back to the Preview content.
 `Slot Type` controls appear only on direct child Group blocks inside the split parent.
-When a parent Group already has ReformBox enabled, nested blocks inherit the parent behavior and their ReformBox controls are disabled.
+When a parent Group already has ReformBox enabled, nested blocks follow the parent: their ReformBox controls show as off and are disabled, and they do not get a lightbox of their own. Their own settings are kept and apply again once the parent is disabled.
 
 ### Settings
 
@@ -87,7 +87,7 @@ You can also open the same screen from **Plugins -> ReformBox -> Settings**.
 
 ## Requirements
 
-- WordPress 6.4+
+- WordPress 6.6+
 - PHP 7.4+
 - Block Editor (Gutenberg)
 
@@ -244,6 +244,16 @@ Override these classes in your theme:
 The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .reformbox-lightbox-container`, so that core's image lightbox styles cannot override it. To change it, use a selector at least that specific.
 
 ## Changelog
+
+### 0.3.7
+
+- Raised the minimum WordPress version from 6.4 to 6.6. The editor script depends on `react-jsx-runtime`, which WordPress registers from 6.6 on. On 6.4 and 6.5 the script was never printed, so the ReformBox panel did not appear in the editor (lightboxes already saved in posts still worked on the front end). This has been the case since 0.3.2; the requirement now says so
+- Fixed a held Enter or Space making the lightbox open and close repeatedly. Opening moves focus to the close button, so the key's repeats pressed it, and closing sent focus back to the trigger. The repeats of the key that opened the lightbox are now ignored until it is released, and a repeat never opens a trigger
+- Fixed the page scrolling after a lightbox closes when its trigger is taller than the viewport. Focus now returns to the trigger without scrolling it into view
+- Stopped rendering a lightbox for a block whose output is empty (hidden with core's block visibility, or emptied by another plugin's `render_block` filter). It used to leave an empty `role="dialog"` on the page and load the lightbox CSS/JS. This covers Group, Paragraph and Video
+- Changed how blocks inside a ReformBox Group follow it. The editor no longer rewrites their attributes: they keep their own ReformBox and core image lightbox settings, their controls show as off and disabled while the parent is enabled, and the PHP filters ignore the settings for as long as it is. Disable the parent and they apply again. A video without a poster is handled the same way
+- Fixed undo in the editor. The attribute rewrites above, and the automatic ReformBox ID assignment, were recorded as undo steps that immediately re-applied themselves, so undo could not get past enabling a Group that contains lightbox blocks, removing a video's poster, or duplicating a lightbox block. A post that already held an enabled block inside an enabled Group also became unsaved just by being opened
+- Fixed nested lightboxes on the front end. A post written by hand, or saved before the editor guarded against it, could hold an enabled block inside an enabled Group; it rendered a trigger inside the trigger and repeated the overlay inside the dialog
 
 ### 0.3.6
 
