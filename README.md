@@ -87,7 +87,7 @@ You can also open the same screen from **Plugins -> ReformBox -> Settings**.
 
 ## Requirements
 
-- WordPress 6.4+
+- WordPress 6.6+
 - PHP 7.4+
 - Block Editor (Gutenberg)
 
@@ -247,6 +247,7 @@ The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .re
 
 ### 0.3.7
 
+- Raised the minimum WordPress version from 6.4 to 6.6. The editor script depends on `react-jsx-runtime`, which WordPress registers from 6.6 on. On 6.4 and 6.5 the script was never printed, so the ReformBox panel did not appear in the editor (lightboxes already saved in posts still worked on the front end). This has been the case since 0.3.2; the requirement now says so
 - Fixed a held Enter or Space making the lightbox open and close repeatedly. Opening moves focus to the close button, so the key's repeats pressed it, and closing sent focus back to the trigger. The repeats of the key that opened the lightbox are now ignored until it is released, and a repeat never opens a trigger
 - Fixed the page scrolling after a lightbox closes when its trigger is taller than the viewport. Focus now returns to the trigger without scrolling it into view
 - Stopped rendering a lightbox for a block whose output is empty (hidden with core's block visibility, or emptied by another plugin's `render_block` filter). It used to leave an empty `role="dialog"` on the page and load the lightbox CSS/JS. This covers Group, Paragraph and Video

@@ -4,7 +4,7 @@
  * Plugin URI:  https://github.com/tbshiki/reformbox
  * Description: Universal Lightbox for WordPress – lightbox support for Group, Paragraph, Video blocks with poster images, and core Image workflows.
  * Version:     0.3.6
- * Requires at least: 6.4
+ * Requires at least: 6.6
  * Requires PHP: 7.4
  * Author:      tbshiki
  * License:     GPL-2.0-or-later
