@@ -245,86 +245,8 @@ The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .re
 
 ## Changelog
 
-### 0.3.7
-
-- Raised the minimum WordPress version from 6.4 to 6.6. The editor script depends on `react-jsx-runtime`, which WordPress registers from 6.6 on. On 6.4 and 6.5 the script was never printed, so the ReformBox panel did not appear in the editor (lightboxes already saved in posts still worked on the front end). This has been the case since 0.3.2; the requirement now says so
-- Fixed a held Enter or Space making the lightbox open and close repeatedly. Opening moves focus to the close button, so the key's repeats pressed it, and closing sent focus back to the trigger. The repeats of the key that opened the lightbox are now ignored until it is released, and a repeat never opens a trigger
-- Fixed the page scrolling after a lightbox closes when its trigger is taller than the viewport. Focus now returns to the trigger without scrolling it into view
-- Stopped rendering a lightbox for a block whose output is empty (hidden with core's block visibility, or emptied by another plugin's `render_block` filter). It used to leave an empty `role="dialog"` on the page and load the lightbox CSS/JS. This covers Group, Paragraph and Video
-- Changed how blocks inside a ReformBox Group follow it. The editor no longer rewrites their attributes: they keep their own ReformBox and core image lightbox settings, their controls show as off and disabled while the parent is enabled, and the PHP filters ignore the settings for as long as it is. Disable the parent and they apply again. A video without a poster is handled the same way
-- Fixed undo in the editor. The attribute rewrites above, and the automatic ReformBox ID assignment, were recorded as undo steps that immediately re-applied themselves, so undo could not get past enabling a Group that contains lightbox blocks, removing a video's poster, or duplicating a lightbox block. A post that already held an enabled block inside an enabled Group also became unsaved just by being opened
-- Fixed nested lightboxes on the front end. A post written by hand, or saved before the editor guarded against it, could hold an enabled block inside an enabled Group; it rendered a trigger inside the trigger and repeated the overlay inside the dialog
-- Removed the outdated translation template (.pot) from the plugin. Translations are delivered by WordPress.org language packs, as before
-
-### 0.3.6
-
-- Verified the plugin against WordPress 7.2 (front end, editor, and core image lightbox delegation) and raised `Tested up to` to 7.2
-- Changed the mouse cursor on Group and Paragraph triggers from `zoom-in` to `pointer`. They are buttons that open a card dialog, and in split mode the dialog shows different content, so a magnifier implied an enlargement that never happens. Core image lightboxes and video poster triggers keep `zoom-in`
-- Stopped the lightbox content from showing the `zoom-out` "click to close" cursor, since clicking the content never closed the dialog (core's image lightbox stopped closing on image clicks and dropped the cursor there too, in Gutenberg #78898). Text now shows the text-selection cursor (I-beam) and links the pointer. `zoom-out` stays on the backdrop that closes the dialog, and is dropped there too when "Close on Overlay Click" is turned off
-- Stopped printing the custom overlay background CSS on every page. Once the color or opacity differed from the defaults, the `<style id="reformbox-overlay-inline-inline-css">` block appeared in the `<head>` of all pages, lightbox or not. The ReformBox rules are now attached to the `reformbox-view` stylesheet and print only where a ReformBox lightbox renders; the core image lightbox rule prints only where core renders an image lightbox (`reformbox-core-overlay-inline`). Both block and classic themes are covered
-- Made the close button follow a custom overlay background: it turns white or black when that keeps at least 3:1 WCAG contrast whatever page shows through the background. It used to keep its default color, so a dark background hid it. The core image lightbox's close and previous/next buttons follow the core background setting the same way. On a faint or mid-tone background, where neither white nor black can keep 3:1, the buttons keep the color they have with the default background, as in 0.3.5. With the default background, nothing changes
-- Prefixed the open/close animation keyframes with `reformbox-` so they no longer share names with the core image lightbox. Only the last `@keyframes` rule with a given name applies page-wide, so on pages with both lightboxes ReformBox's copy overrode core's animation. WordPress 7.2 adds a crop (`clip-path`) to core's zoom, and opening a cropped image showed the whole uncropped image spilling out on the first frame. ReformBox's own animation looks the same
-- Stopped autoplay videos from playing on opening for visitors with `prefers-reduced-motion: reduce`. They open paused and play from their controls, which are shown even if the video was saved without them. This matches core's Video block, which stops autoplay for these visitors from WordPress 7.2. Videos without autoplay are unchanged
-- Fixed videos with a minimum width or height (the WordPress 7.2 Video block dimensions support, saved as an inline `min-width` / `min-height` on `<video>`) overflowing the lightbox on small screens. The inline size beat the lightbox sizing, so a 375px screen showed a cropped corner with the controls cut off. The lightbox now pins the media box size with `!important`; shadow, duotone and the saved markup are left as they are
-
-### 0.3.5
-
-- Preserved `inert` attributes owned by themes, WordPress core, or other plugins when a ReformBox lightbox closes; ReformBox now removes only the attributes it added
-- Expanded the focus trap to media controls, iframes, summary elements, and editable content, while excluding disabled, hidden, inert, and negative-tabindex elements; keyboard users can now reach and operate video controls
-- Updated `adm-zip` and WordPress build tooling to reduce known development dependency vulnerabilities; `npm audit --omit=dev` remains at zero and the distributed plugin has no runtime npm dependencies
-
-### 0.3.4
-
-- Verified the plugin against WordPress 7.1 (front end, editor, and core image lightbox delegation) and raised `Tested up to` to 7.1
-- Made every body-level element outside the overlay `inert` while a lightbox is open, mirroring core's image lightbox (`setInertElements`), so screen readers and Tab no longer reach the page behind the dialog; `aria-modal` alone still let a virtual cursor read the background
-- Fixed the overlay opacity setting being ignored on pages that also load core's image lightbox styles: core styles the same `.scrim` at equal specificity but later in the document, so video overlays lost their alpha and turned fully opaque, and content dialogs landed on 0.9 x 0.9 under `prefers-reduced-motion`. Opacity now comes from the rgba alpha alone
-- Fixed content lightbox dialogs rendering nearly edge-to-edge on phone widths; the viewport gutter is now a consistent 16px at every width, matching the media overlay
-- Fixed short content collapsing the dialog into a narrow sliver (88px at a 375px viewport); dialogs now keep a sensible minimum width
-- Removed the 480px JavaScript breakpoint from the dialog sizing so rotating or resizing while the dialog is open no longer leaves a stale width
-- Added WordPress 7.1's `wp-lightbox-close-button` class to the ReformBox close button (core renamed `close-button` in 7.1) and mirrored core's button metrics so the appearance stays identical with or without core lightbox CSS on the page
-
-### 0.3.3
-
-- Added a dedicated settings screen at `Settings -> ReformBox` for lightbox appearance controls
-- Added `Settings` shortcut link on the plugins list row for faster access to the plugin options
-- Unified ReformBox overlay appearance settings into one background color + opacity pair
-- Kept WordPress core image lightbox appearance override as a separate setting group
-- Synced release metadata and documentation for the 0.3.3 release
-
-### 0.3.2
-
-- Scoped ReformBox lightbox styles to ReformBox overlay selectors to avoid unintended styling effects on core lightbox instances
-- Prevented click-through during close animation so background links are not triggered while the overlay is fading out
-- Updated trigger activation handling to call `preventDefault` only when a valid overlay target exists
-- Fixed close animation end-frame flicker by retaining the final keyframe state until the overlay cleanup runs
-
-### 0.3.1
-
-- Clarified that Image lightbox behavior is delegated to WordPress core and ReformBox syncs the core toggle only
-- Clarified Video self-lightbox behavior: poster image is required and used as the visible trigger
-- Synced README/README.ja/readme.txt wording with current plugin behavior
-
-### 0.3.0
-
-- PHPCS cleanup for plugin bootstrap and core class documentation
-- Added project-level `phpcs.xml.dist` (WordPress standard) for consistent linting
-- Documentation/version metadata synced for release
-
-### 0.2.0
-
-- Initial implementation completed
-- Core-aligned lightbox behavior refinements
-- Content and media overlay UX fixes (layout, animation, scroll lock)
-- Group split mode (Preview/Modal slots) for `core/group`
-
-### 0.1.0
-
-- Initial release
-- Group block as lightbox container
-- Image/Video block self-lightbox
-- Paragraph block as self-lightbox
-- Core-aligned zoom animation
-- Keyboard and accessibility support
+- Recent versions: the Changelog section of [readme.txt](readme.txt), also shown on the [WordPress.org plugin page](https://wordpress.org/plugins/reformbox/#developers)
+- Older versions: [changelog.txt](changelog.txt)
 
 ## License
 

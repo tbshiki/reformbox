@@ -1,0 +1,55 @@
+== ReformBox changelog: older versions ==
+
+The changes in recent versions are in the Changelog section of readme.txt.
+When a version is dropped from readme.txt, its entries move here.
+
+= 0.3.5 =
+* Preserved `inert` attributes owned by themes, WordPress core, or other plugins when a ReformBox lightbox closes; ReformBox now removes only the attributes it added
+* Expanded the focus trap to media controls, iframes, summary elements, and editable content, while excluding disabled, hidden, inert, and negative-tabindex elements; keyboard users can now reach and operate video controls
+* Updated `adm-zip` and WordPress build tooling to reduce known development dependency vulnerabilities; `npm audit --omit=dev` remains at zero and the distributed plugin has no runtime npm dependencies
+
+= 0.3.4 =
+* Verified the plugin against WordPress 7.1 (front end, editor, and core image lightbox delegation) and raised `Tested up to` to 7.1
+* Made every body-level element outside the overlay `inert` while a lightbox is open, mirroring core's image lightbox (`setInertElements`), so screen readers and Tab no longer reach the page behind the dialog; `aria-modal` alone still let a virtual cursor read the background
+* Fixed the overlay opacity setting being ignored on pages that also load core's image lightbox styles: core styles the same `.scrim` at equal specificity but later in the document, so video overlays lost their alpha and turned fully opaque, and content dialogs landed on 0.9 x 0.9 under `prefers-reduced-motion`. Opacity now comes from the rgba alpha alone
+* Fixed content lightbox dialogs rendering nearly edge-to-edge on phone widths; the viewport gutter is now a consistent 16px at every width, matching the media overlay
+* Fixed short content collapsing the dialog into a narrow sliver (88px at a 375px viewport); dialogs now keep a sensible minimum width
+* Removed the 480px JavaScript breakpoint from the dialog sizing so rotating or resizing while the dialog is open no longer leaves a stale width
+* Added WordPress 7.1's `wp-lightbox-close-button` class to the ReformBox close button (core renamed `close-button` in 7.1) and mirrored core's button metrics so the appearance stays identical with or without core lightbox CSS on the page
+
+= 0.3.3 =
+* Added a dedicated settings screen at `Settings -> ReformBox` for lightbox appearance controls
+* Added `Settings` shortcut link on the plugins list row for faster access to the plugin options
+* Unified ReformBox overlay appearance settings into one background color + opacity pair
+* Kept WordPress core image lightbox appearance override as a separate setting group
+* Synced release metadata and documentation for the 0.3.3 release
+
+= 0.3.2 =
+* Scoped ReformBox lightbox styles to ReformBox overlay selectors to avoid unintended styling effects on core lightbox instances
+* Prevented click-through during close animation so background links are not triggered while the overlay is fading out
+* Updated trigger activation handling to call `preventDefault` only when a valid overlay target exists
+* Fixed close animation end-frame flicker by retaining the final keyframe state until the overlay cleanup runs
+
+= 0.3.1 =
+* Clarified that Image lightbox behavior is delegated to WordPress core and ReformBox syncs the core toggle only
+* Clarified Video self-lightbox behavior: poster image is required and used as the visible trigger
+* Synced README/README.ja/readme.txt wording with current plugin behavior
+
+= 0.3.0 =
+* PHPCS cleanup for plugin bootstrap and core class documentation
+* Added project-level `phpcs.xml.dist` (WordPress standard) for consistent linting
+* Documentation/version metadata synced for release
+
+= 0.2.0 =
+* Initial implementation completed
+* Core-aligned lightbox behavior refinements
+* Content and media overlay UX fixes (layout, animation, scroll lock)
+* Group split mode (Preview/Modal slots) for `core/group`
+
+= 0.1.0 =
+* Initial release
+* Group block as lightbox container
+* Image/Video block self-lightbox
+* Paragraph block as self-lightbox
+* Core-aligned zoom animation
+* Keyboard and accessibility support

@@ -9,6 +9,7 @@
     "includes",
     "languages",
     "src",
+    "changelog.txt",
     "readme.txt",
     "reformbox.php",
     "package.json",
