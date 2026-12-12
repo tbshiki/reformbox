@@ -8,7 +8,7 @@ A WordPress plugin that extends the Lightbox concept beyond images. It adds ligh
 [![WordPress Tested](https://img.shields.io/wordpress/plugin/tested/reformbox?logo=wordpress)](https://wordpress.org/plugins/reformbox/)
 ![GitHub License](https://img.shields.io/github/license/tbshiki/reformbox)
 
-> **Status:** v0.3.5 - accessibility hardening and development dependency updates
+> **Status:** v0.3.6 - WordPress 7.2 support and lightbox display fixes
 
 ## What is ReformBox?
 

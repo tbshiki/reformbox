@@ -8,7 +8,7 @@ WordPress の Lightbox を画像以外にも拡張するプラグインです。
 [![WordPress Tested](https://img.shields.io/wordpress/plugin/tested/reformbox?logo=wordpress)](https://wordpress.org/plugins/reformbox/)
 ![GitHub License](https://img.shields.io/github/license/tbshiki/reformbox)
 
-> **ステータス:** v0.3.5 - アクセシビリティ強化と開発依存の更新
+> **ステータス:** v0.3.6 - WordPress 7.2 対応とライトボックス表示の修正
 
 ## ReformBox とは？
 
