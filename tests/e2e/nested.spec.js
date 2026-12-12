@@ -5,10 +5,9 @@ const { test, expect } = require( '@playwright/test' );
  * keep their own settings in the post; the editor shows them as following the
  * parent and the PHP filters ignore them while the parent is enabled.
  *
- * The editor used to switch the children off by rewriting their attributes
- * from an effect. Those writes landed in the undo history, so undo could never
- * get past them, and a post that already held such a pair became unsaved just
- * by being opened.
+ * Nothing rewrites the children's attributes. Such writes would land in the
+ * undo history, where undo could never get past them, and would make a post
+ * that holds such a pair unsaved just by being opened.
  *
  * Each test creates its own post through the REST API.
  */
@@ -103,13 +102,13 @@ test.beforeEach( async ( { page }, testInfo ) => {
 	await page.goto( '/' );
 
 	/*
-	 * RB-73: the plugin requires WordPress 6.6. The editor script depends on
+	 * The plugin requires WordPress 6.6. The editor script depends on
 	 * react-jsx-runtime, which WordPress registers from 6.6 on; below that it
 	 * is not loaded at all, so there is no editor behaviour to test. Skipped
 	 * by version, not by whether the script loaded, so a broken editor on a
 	 * supported version still fails.
 	 */
-	if ( testInfo.title.startsWith( 'エディタ:' ) ) {
+	if ( testInfo.title.startsWith( 'Editor:' ) ) {
 		const generator = await page
 			.locator( 'meta[name="generator"][content^="WordPress"]' )
 			.first()
@@ -120,12 +119,12 @@ test.beforeEach( async ( { page }, testInfo ) => {
 			.map( Number );
 		test.skip(
 			major < 6 || ( major === 6 && minor < 6 ),
-			`${ generator } does not load the editor script (RB-73)`
+			`${ generator } does not load the editor script`
 		);
 	}
 } );
 
-test( 'エディタ: 有効な子を持つ Group を有効にしても、取り消し 1 回で元に戻る', async ( {
+test( 'Editor: enabling a Group with enabled children is undone in one step', async ( {
 	page,
 } ) => {
 	const post = await createPost(
@@ -169,7 +168,7 @@ test( 'エディタ: 有効な子を持つ Group を有効にしても、取り�
 	// WordPress 6.6 keeps it changed even for a plain edit.
 } );
 
-test( 'エディタ: 親が有効な間、子のトグルは無効と表示されて操作できない', async ( {
+test( 'Editor: while the parent is enabled, the child toggles show off and cannot be used', async ( {
 	page,
 } ) => {
 	const post = await createPost(
@@ -204,7 +203,7 @@ test( 'エディタ: 親が有効な間、子のトグルは無効と表示さ�
 	await expect( toggle ).toBeDisabled();
 } );
 
-test( 'エディタ: 入れ子で両方が有効な投稿を開いても、未保存にならない', async ( {
+test( 'Editor: opening a post with both nested blocks enabled does not make it unsaved', async ( {
 	page,
 } ) => {
 	const post = await createPost(
@@ -226,7 +225,7 @@ test( 'エディタ: 入れ子で両方が有効な投稿を開いても、未�
 	expect( find( state, 'core/image' ).lightbox ).toBe( true );
 } );
 
-test( 'エディタ: 動画のポスターを外しても、取り消し 1 回で元に戻る', async ( {
+test( 'Editor: removing a video poster is undone in one step', async ( {
 	page,
 } ) => {
 	const post = await createPost(
@@ -254,7 +253,7 @@ test( 'エディタ: 動画のポスターを外しても、取り消し 1 回�
 	expect( find( after, 'core/video' ).enabled ).toBe( true );
 } );
 
-test( 'エディタ: 複製したブロックは別の ID になり、取り消し 1 回で複製が消える', async ( {
+test( 'Editor: a duplicated block gets its own ID, and one undo removes the duplicate', async ( {
 	page,
 } ) => {
 	const post = await createPost(
@@ -288,7 +287,7 @@ test( 'エディタ: 複製したブロックは別の ID になり、取り消�
 } );
 
 for ( const mode of [ 'same', 'split' ] ) {
-	test( `フロント: 有効な Group（${ mode }）の中の有効なブロックは、自分のライトボックスを出さない`, async ( {
+	test( `Front end: enabled blocks inside an enabled Group (${ mode }) render no lightbox of their own`, async ( {
 		page,
 	} ) => {
 		const inner =
@@ -358,7 +357,7 @@ for ( const mode of [ 'same', 'split' ] ) {
  * The Group is itself an inner block here, and a second Group follows it: the
  * rule must switch on and off around each one, wherever it sits in the tree.
  */
-test( 'フロント: 他のブロックの中の Group でも同じで、Group の外のブロックには及ばない', async ( {
+test( 'Front end: the same holds for a Group inside another block, and blocks outside the Group are not affected', async ( {
 	page,
 } ) => {
 	const nestedParagraph = ( id ) =>

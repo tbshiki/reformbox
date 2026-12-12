@@ -18,7 +18,7 @@ const triggerFor = ( page, id ) =>
 
 /**
  * Records play() calls without starting playback, so the assertions do not
- * depend on fetching the external demo video (see RB-44).
+ * depend on fetching the external demo video.
  *
  * @param {import('@playwright/test').Page} page
  */
@@ -53,10 +53,10 @@ const playCallsFor = ( page, id ) =>
 	);
 
 /**
- * RB-53. Core's video block stops autoplay for visitors who prefer reduced
- * motion from WP 7.2 on, and ReformBox follows: opening the lightbox plays an
- * autoplay video only without prefers-reduced-motion: reduce. play() runs
- * synchronously in the click handler, so it has run once the open class is set.
+ * Core's video block stops autoplay for visitors who prefer reduced motion
+ * from WP 7.2 on, and ReformBox follows: opening the lightbox plays an autoplay
+ * video only without prefers-reduced-motion: reduce. play() runs synchronously
+ * in the click handler, so it has run once the open class is set.
  */
 const MOTION = [
 	{ reducedMotion: 'no-preference', autoplayCalls: 1, controlsAdded: false },
@@ -64,7 +64,7 @@ const MOTION = [
 ];
 
 for ( const { reducedMotion, autoplayCalls, controlsAdded } of MOTION ) {
-	test.describe( `自動再生（prefers-reduced-motion: ${ reducedMotion }）`, () => {
+	test.describe( `autoplay (prefers-reduced-motion: ${ reducedMotion })`, () => {
 		test.use( { reducedMotion } );
 
 		test.beforeEach( async ( { page } ) => {
@@ -73,7 +73,7 @@ for ( const { reducedMotion, autoplayCalls, controlsAdded } of MOTION ) {
 			await page.goto( '/reformbox-media/' );
 		} );
 
-		test( `autoplay の動画は開くと play() が ${ autoplayCalls } 回呼ばれる`, async ( {
+		test( `play() calls on opening an autoplay video: ${ autoplayCalls }`, async ( {
 			page,
 		} ) => {
 			const overlay = overlayFor( page, 'fixture-video-autoplay' );
@@ -100,13 +100,12 @@ for ( const { reducedMotion, autoplayCalls, controlsAdded } of MOTION ) {
 		} );
 
 		/*
-		 * RB-57. Paused for reduced motion, a video saved without controls
-		 * would have no way to play, so it gets them, and with them a place in
-		 * the focus trap. Without reduced motion it plays and keeps the
-		 * author's look.
+		 * Paused for reduced motion, a video saved without controls would have
+		 * no way to play, so it gets them, and with them a place in the focus
+		 * trap. Without reduced motion it plays and keeps the author's look.
 		 */
-		test( `コントロールの無い autoplay の動画は、開くと play() が ${ autoplayCalls } 回・コントロールを${
-			controlsAdded ? '足す' : '足さない'
+		test( `autoplay video without controls: play() calls on opening: ${ autoplayCalls }, controls ${
+			controlsAdded ? 'added' : 'not added'
 		}`, async ( { page } ) => {
 			const id = 'fixture-video-autoplay-no-controls';
 			const overlay = overlayFor( page, id );
@@ -133,7 +132,7 @@ for ( const { reducedMotion, autoplayCalls, controlsAdded } of MOTION ) {
 			await expect( controlsAdded ? video : closeButton ).toBeFocused();
 		} );
 
-		test( 'autoplay の無い動画は開いても play() を呼ばない', async ( {
+		test( 'opening a video without autoplay does not call play()', async ( {
 			page,
 		} ) => {
 			const overlay = overlayFor( page, 'fixture-video-min-size' );
@@ -149,11 +148,11 @@ for ( const { reducedMotion, autoplayCalls, controlsAdded } of MOTION ) {
 }
 
 /**
- * RB-55. The media box inside the lightbox is sized by view.js to fit the
- * viewport, and an inline size from the copied block markup must not override
- * it. Before the fix, the 900x600 minimum left a 375px screen showing a
- * cropped corner of the video with its controls cut off. The landscape phone
- * is shorter than the 600px minimum height, which breaks on its own.
+ * The media box inside the lightbox is sized by view.js to fit the viewport,
+ * and an inline size from the copied block markup must not override it.
+ * Otherwise the 900x600 minimum would leave a 375px screen showing a cropped
+ * corner of the video with its controls cut off. The landscape phone is
+ * shorter than the 600px minimum height, which breaks on its own.
  */
 const VIEWPORTS = [
 	{ width: 375, height: 667 },
@@ -207,13 +206,13 @@ const videoFit = ( page, id ) =>
 		};
 	}, id );
 
-test.describe( '動画のライトボックスの大きさ', () => {
+test.describe( 'video lightbox size', () => {
 	// No zoom animation, so the rects are the final layout.
 	test.use( { reducedMotion: 'reduce' } );
 
 	for ( const viewport of VIEWPORTS ) {
 		for ( const { path, id } of VIDEOS ) {
-			test( `${ viewport.width }x${ viewport.height }: ${ id } の動画がビューポートとコンテナに収まる`, async ( {
+			test( `${ viewport.width }x${ viewport.height }: the ${ id } video fits the viewport and its container`, async ( {
 				page,
 			} ) => {
 				await page.setViewportSize( viewport );
@@ -233,7 +232,7 @@ test.describe( '動画のライトボックスの大きさ', () => {
 		}
 	}
 
-	test( '最小寸法のインライン style は消さずに残す（保存済みのマークアップを変えない）', async ( {
+	test( 'the inline minimum size style is kept (saved markup is not changed)', async ( {
 		page,
 	} ) => {
 		await page.goto( '/reformbox-media/' );

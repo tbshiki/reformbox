@@ -1,8 +1,8 @@
 const { test, expect } = require( '@playwright/test' );
 
 /**
- * RB-47. The overlay background settings print inline CSS only on pages that
- * render the lightbox it styles: the ReformBox rules ride on the reformbox-view
+ * The overlay background settings print inline CSS only on pages that render
+ * the lightbox it styles: the ReformBox rules ride on the reformbox-view
  * stylesheet, and the core image lightbox rule on its own handle, enqueued once
  * core has rendered a lightbox.
  *
@@ -23,22 +23,22 @@ const CORE_LIGHTBOX = 'figure.wp-block-image.wp-lightbox-container';
 // Matches tests/e2e/fixtures/reformbox-e2e.php: ReformBox #ffffff at 50, core #000000 at 70.
 const CUSTOM = { 'reformbox-e2e-overlay': 'custom' };
 
-// RB-48. The close (and core's prev/next) buttons take white or black from the
+// The close (and core's prev/next) buttons take white or black from the
 // background color in each variant of tests/e2e/fixtures/reformbox-e2e.php.
 const WHITE = 'rgb(255, 255, 255)';
 const BLACK = 'rgb(0, 0, 0)';
 const BUTTON_COLORS = {
 	custom: { reformbox: BLACK, core: WHITE },
 	dark: { reformbox: WHITE, core: BLACK },
-	// RB-62. Just past the opacity where the icon keeps 3:1 over any page.
+	// Just past the opacity where the icon keeps 3:1 over any page.
 	edge: { reformbox: WHITE, core: BLACK },
 };
 
 /*
- * RB-58 / RB-62. Backgrounds where neither white nor black keeps 3:1 over
+ * Backgrounds where neither white nor black keeps 3:1 over
  * every page that may show through, so no button color is printed and the
  * buttons keep the color they have with the default background. Each is a
- * color RB-48 alone would give a white or black icon.
+ * color that the white-or-black rule alone would give an icon.
  */
 const THEME_COLOR_VARIANTS = {
 	// Black just under the 42% where white takes over; core black at 30.
@@ -75,20 +75,20 @@ const CORE_BUTTONS = [
 
 const THEMES = [
 	{
-		label: 'ブロックテーマ',
+		label: 'block theme',
 		query: {},
 		classic: false,
 		lateStylesIn: 'head',
 	},
 	{
-		label: 'クラシックテーマ',
+		label: 'classic theme',
 		query: { 'reformbox-e2e-theme': 'classic' },
 		classic: true,
 		// WP 6.9+ moves them into <head>, older versions print them in the footer.
 		lateStylesIn: null,
 	},
 	{
-		label: 'クラシックテーマ（後から予約した CSS をフッターに出力）',
+		label: 'classic theme (late-enqueued CSS printed in the footer)',
 		query: {
 			'reformbox-e2e-theme': 'classic',
 			'reformbox-e2e-late-styles': 'footer',
@@ -130,7 +130,7 @@ const scrimStyles = ( page, selector ) =>
 	);
 
 for ( const theme of THEMES ) {
-	test.describe( `背景のインライン CSS: ${ theme.label }`, () => {
+	test.describe( `background inline CSS: ${ theme.label }`, () => {
 		const open = async ( page, path, settings = CUSTOM ) => {
 			const query = new URLSearchParams( {
 				...theme.query,
@@ -144,7 +144,7 @@ for ( const theme of THEMES ) {
 			).toHaveCount( theme.classic ? 1 : 0 );
 		};
 
-		test( 'ライトボックスの無いページには、どちらの規則も出ない', async ( {
+		test( 'a page without lightboxes gets neither rule', async ( {
 			page,
 		} ) => {
 			await open( page, '/reformbox-plain/' );
@@ -170,7 +170,7 @@ for ( const theme of THEMES ) {
 			);
 		} );
 
-		test( 'ReformBox だけのページには ReformBox の規則だけが 1 回出て、設定どおりの背景になる', async ( {
+		test( 'a page with only ReformBox gets only the ReformBox rule, once, and the configured background', async ( {
 			page,
 		} ) => {
 			await open( page, '/reformbox-fixtures/' );
@@ -209,7 +209,7 @@ for ( const theme of THEMES ) {
 			}
 		} );
 
-		test( 'コアの画像ライトボックスだけのページにはコアの規則だけが 1 回出て、設定どおりの背景になる', async ( {
+		test( "a page with only core's image lightbox gets only the core rule, once, and the configured background", async ( {
 			page,
 		} ) => {
 			await open( page, '/reformbox-core-image/' );
@@ -241,9 +241,7 @@ for ( const theme of THEMES ) {
 			}
 		} );
 
-		test( '両方があるページには、それぞれの規則が 1 回ずつ出る', async ( {
-			page,
-		} ) => {
+		test( 'a page with both gets each rule once', async ( { page } ) => {
 			await open( page, '/' );
 
 			await expect(
@@ -256,7 +254,7 @@ for ( const theme of THEMES ) {
 			expect( occurrences( css, CORE_RULE ) ).toBe( 1 );
 		} );
 
-		test( '設定が既定のままなら、両方があるページでも何も出さない', async ( {
+		test( 'with default settings, even a page with both gets no rule', async ( {
 			page,
 		} ) => {
 			await open( page, '/', {} );
@@ -275,7 +273,7 @@ for ( const theme of THEMES ) {
 		} );
 
 		for ( const [ variant, expected ] of Object.entries( BUTTON_COLORS ) ) {
-			test( `閉じるボタンは背景色に合わせて白か黒になる（${ variant }）`, async ( {
+			test( `the close button turns white or black to suit the background (${ variant })`, async ( {
 				page,
 			} ) => {
 				await open( page, '/', { 'reformbox-e2e-overlay': variant } );
@@ -302,7 +300,7 @@ for ( const theme of THEMES ) {
 		for ( const [ variant, scrimColors ] of Object.entries(
 			THEME_COLOR_VARIANTS
 		) ) {
-			test( `白も黒もどのページでも 3:1 を保てない背景なら、閉じるボタンは既定の設定と同じ色のまま（${ variant }）`, async ( {
+			test( `when neither white nor black keeps 3:1 on every page, the close button keeps its default color (${ variant })`, async ( {
 				page,
 			} ) => {
 				// The default settings print no CSS, so this is the default color.

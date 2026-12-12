@@ -10,8 +10,8 @@
   "landingPage": "/",
   "login": true,
   "siteOptions": {
-    "blogname": "ReformBox 検証環境",
-    "blogdescription": "ReformBox - Universal Lightbox の動作検証用 Playground",
+    "blogname": "ReformBox Test Site",
+    "blogdescription": "Playground for testing ReformBox - Universal Lightbox",
     "timezone_string": "Asia/Tokyo"
   },
   "steps": [

@@ -84,6 +84,7 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * Blocks inside a ReformBox Group now keep their own lightbox settings; the Group simply takes over while it is enabled, and the settings apply again once it is disabled. The editor used to switch them off for good
 * Undo now works after enabling ReformBox on a Group that contains lightbox blocks, after removing a video's poster image, and after duplicating a lightbox block. Opening a post no longer marks it as changed
 * On the front end, a lightbox block inside a ReformBox Group no longer gets a second, nested lightbox when the post was written by hand or saved by an older version
+* Removed the outdated translation template (.pot) from the plugin. Translations are delivered by WordPress.org language packs, as before
 
 = 0.3.6 =
 * Verified against WordPress 7.2 and updated the tested-up-to version

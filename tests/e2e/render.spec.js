@@ -13,7 +13,7 @@ test.beforeEach( async ( { page } ) => {
 	await page.goto( '/reformbox-fixtures/' );
 } );
 
-test( '同じ ReformBox ID を 2 ブロックに指定しても、出力の id は重複しない', async ( {
+test( 'two blocks given the same ReformBox ID still get unique ids in the output', async ( {
 	page,
 } ) => {
 	const overlayIds = await page
@@ -23,7 +23,7 @@ test( '同じ ReformBox ID を 2 ブロックに指定しても、出力の id �
 	expect( overlayIds.length ).toBeGreaterThanOrEqual( 2 );
 	expect(
 		new Set( overlayIds ).size,
-		`オーバーレイの id が重複している: ${ overlayIds.join( ', ' ) }`
+		`duplicate overlay ids: ${ overlayIds.join( ', ' ) }`
 	).toBe( overlayIds.length );
 
 	// Both triggers must still point at an overlay that exists.
@@ -36,12 +36,12 @@ test( '同じ ReformBox ID を 2 ブロックに指定しても、出力の id �
 	for ( const id of controlled ) {
 		await expect(
 			page.locator( `#${ id }` ),
-			`aria-controls="${ id }" の参照先が無い`
+			`aria-controls="${ id }" points at nothing`
 		).toHaveCount( 1 );
 	}
 } );
 
-test( 'split で Modal 未割り当てなら、モーダルは Preview の内容へフォールバックする', async ( {
+test( 'split without a Modal slot falls back to the Preview content in the modal', async ( {
 	page,
 } ) => {
 	const trigger = page.locator(
@@ -66,7 +66,7 @@ test( 'split で Modal 未割り当てなら、モーダルは Preview の内容
  * filter. The demo page covers the Group, paragraph and video callbacks.
  */
 for ( const path of [ '/reformbox-fixtures/', '/' ] ) {
-	test( `出力が空になったブロックには、オーバーレイも CSS/JS も出さない（${ path }）`, async ( {
+	test( `a block whose output is empty gets no overlay and no CSS/JS (${ path })`, async ( {
 		page,
 	} ) => {
 		const overlays = page.locator( '.reformbox-overlay' );

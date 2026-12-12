@@ -1,15 +1,15 @@
 const { test, expect } = require( '@playwright/test' );
 
 /**
- * RB-52. ReformBox must not define @keyframes under core's names.
+ * ReformBox must not define @keyframes under core's names.
  *
  * Only the last @keyframes rule with a given name applies, to every element
  * that uses that name. Core's image lightbox animates with `lightbox-zoom-in`,
- * `lightbox-zoom-out`, `turn-on-visibility` and `turn-off-visibility`. When
- * ReformBox defined the same names, whichever stylesheet printed last won for
- * both lightboxes. Up to WP 7.1 the two copies matched, so nothing showed; WP
- * 7.2 added a `clip-path` to core's zoom keyframes, and ReformBox's copy, when
- * printed later, removed it from core's animation.
+ * `lightbox-zoom-out`, `turn-on-visibility` and `turn-off-visibility`. If
+ * ReformBox defined the same names, whichever stylesheet printed last would
+ * win for both lightboxes. Core's keyframes change between versions (WP 7.2
+ * added a `clip-path` to the zoom keyframes), so a copy printed later would
+ * alter core's animation.
  *
  * The demo page has ReformBox lightboxes and a core image lightbox. In a block
  * theme it prints core's stylesheet last and in a classic theme ReformBox's,
@@ -24,8 +24,8 @@ const CORE_KEYFRAMES = [
 ];
 
 const THEMES = [
-	{ label: 'ブロックテーマ', path: '/' },
-	{ label: 'クラシックテーマ', path: '/?reformbox-e2e-theme=classic' },
+	{ label: 'block theme', path: '/' },
+	{ label: 'classic theme', path: '/?reformbox-e2e-theme=classic' },
 ];
 
 /**
@@ -46,12 +46,12 @@ const reformBoxKeyframes = ( page ) =>
 			.map( ( rule ) => rule.name )
 	);
 
-test.describe( 'keyframes の名前', () => {
+test.describe( 'keyframes names', () => {
 	// The animations below run only without prefers-reduced-motion: reduce.
 	test.use( { reducedMotion: 'no-preference' } );
 
 	for ( const theme of THEMES ) {
-		test( `${ theme.label }: コアと同じ名前の keyframes を定義しない`, async ( {
+		test( `${ theme.label }: defines no keyframes under core's names`, async ( {
 			page,
 		} ) => {
 			await page.goto( theme.path );
@@ -70,7 +70,7 @@ test.describe( 'keyframes の名前', () => {
 			}
 		} );
 
-		test( `${ theme.label }: ReformBox は自分の keyframes で開閉のアニメーションを続ける`, async ( {
+		test( `${ theme.label }: ReformBox still animates open and close with its own keyframes`, async ( {
 			page,
 		} ) => {
 			await page.goto( theme.path );
