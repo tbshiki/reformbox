@@ -76,6 +76,14 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 
 == Changelog ==
 
+= 0.3.7 =
+* Holding Enter or Space on a trigger no longer makes the lightbox open and close repeatedly; it opens once and stays open
+* Closing a lightbox no longer scrolls the page when its trigger is taller than the screen
+* A block that renders nothing (hidden with block visibility, or emptied by another plugin) no longer leaves an empty dialog on the page or loads the lightbox CSS and JS
+* Blocks inside a ReformBox Group now keep their own lightbox settings; the Group simply takes over while it is enabled, and the settings apply again once it is disabled. The editor used to switch them off for good
+* Undo now works after enabling ReformBox on a Group that contains lightbox blocks, after removing a video's poster image, and after duplicating a lightbox block. Opening a post no longer marks it as changed
+* On the front end, a lightbox block inside a ReformBox Group no longer gets a second, nested lightbox when the post was written by hand or saved by an older version
+
 = 0.3.6 =
 * Verified against WordPress 7.2 and updated the tested-up-to version
 * Group and Paragraph triggers now show the pointer cursor instead of the magnifier, since they open a dialog rather than enlarge an image; video and core image lightboxes keep the magnifier

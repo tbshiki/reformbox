@@ -208,7 +208,8 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 		);
 		const containerMode = getGroupModeFromAttributes( attributes );
 		const containerSlot = getGroupSlotFromAttributes( attributes );
-		const { selectBlock } = useDispatch( 'core/block-editor' );
+		const { selectBlock, __unstableMarkNextChangeAsNotPersistent } =
+			useDispatch( 'core/block-editor' );
 		const parentContainerInfo = useSelect(
 			( select ) => findParentContainerInfo( select, clientId ),
 			[ clientId ]
@@ -320,9 +321,22 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 					: normalizedReformboxId;
 
 			if ( nextReformboxId !== attributes.reformboxId ) {
+				/*
+				 * Keep this out of the undo history. As its own step, undo
+				 * would restore the old id, this effect would replace it again,
+				 * and the step before it (duplicating the block, for example)
+				 * could never be reached.
+				 */
+				if (
+					typeof __unstableMarkNextChangeAsNotPersistent ===
+					'function'
+				) {
+					__unstableMarkNextChangeAsNotPersistent();
+				}
 				setAttributes( { reformboxId: nextReformboxId } );
 			}
 		}, [
+			__unstableMarkNextChangeAsNotPersistent,
 			clientId,
 			attributes.reformboxEnabled,
 			attributes.reformboxId,
@@ -334,56 +348,13 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 			setAttributes,
 		] );
 
-		useEffect( () => {
-			if ( ! isSupported || ! isInheritedFromParentContainer ) {
-				return;
-			}
-
-			const next = {};
-			let hasUpdate = false;
-
-			if ( attributes.reformboxEnabled ) {
-				next.reformboxEnabled = false;
-				hasUpdate = true;
-			}
-
-			if ( isCoreImage && imageLightboxEnabled ) {
-				next.lightbox = getImageLightboxAttributes(
-					attributes.lightbox,
-					false
-				);
-				hasUpdate = true;
-			}
-
-			if ( hasUpdate ) {
-				setAttributes( next );
-			}
-		}, [
-			attributes.lightbox,
-			attributes.reformboxEnabled,
-			imageLightboxEnabled,
-			isCoreImage,
-			isInheritedFromParentContainer,
-			isSupported,
-			setAttributes,
-		] );
-
-		useEffect( () => {
-			if (
-				! isVideoBlock ||
-				! attributes.reformboxEnabled ||
-				videoHasPoster
-			) {
-				return;
-			}
-
-			setAttributes( { reformboxEnabled: false } );
-		}, [
-			attributes.reformboxEnabled,
-			isVideoBlock,
-			setAttributes,
-			videoHasPoster,
-		] );
+		/*
+		 * A block inside an enabled Group, and a video without a poster, keep
+		 * their own settings: nothing here rewrites them. The toggles below
+		 * show what the front end does, and the PHP filters ignore the
+		 * settings for as long as the parent is enabled or the poster is
+		 * missing.
+		 */
 
 		if ( ! isSupported ) {
 			return <BlockEdit { ...props } />;
@@ -489,7 +460,11 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 											)
 										: undefined
 								}
-								checked={ !! attributes.reformboxEnabled }
+								checked={
+									!! attributes.reformboxEnabled &&
+									! isInheritedFromParentContainer &&
+									! videoRequiresPoster
+								}
 								disabled={
 									isInheritedFromParentContainer ||
 									videoRequiresPoster
@@ -509,7 +484,10 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 									'Uses the WordPress core lightbox output and behavior.',
 									'reformbox'
 								) }
-								checked={ imageLightboxEnabled }
+								checked={
+									imageLightboxEnabled &&
+									! isInheritedFromParentContainer
+								}
 								disabled={ isInheritedFromParentContainer }
 								onChange={ handleCoreImageLightboxToggle }
 							/>
@@ -658,7 +636,8 @@ const withReformBoxEditorClass = createHigherOrderComponent(
 			const blockSlot = getGroupSlotFromAttributes( props.attributes );
 			const classNames = [];
 
-			if ( props.attributes?.reformboxEnabled ) {
+			// Inside another enabled Group, this one is not a lightbox.
+			if ( props.attributes?.reformboxEnabled && ! parentContainerInfo ) {
 				classNames.push( 'is-reformbox-container' );
 
 				if ( blockMode === REFORMBOX_MODE_SPLIT ) {
