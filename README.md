@@ -82,6 +82,7 @@ When a parent Group already has ReformBox enabled, nested blocks inherit the par
 | Close on Overlay Click | Group, Paragraph, Video with poster image | On / Off |
 
 Global overlay background color and opacity are configured in **WordPress Admin -> Settings -> ReformBox**.
+Once the background differs from the default, the close button turns white or black when that keeps at least 3:1 contrast whatever page shows through the background. On a faint or mid-tone background, where neither can, it keeps the color it has with the default background.
 You can also open the same screen from **Plugins -> ReformBox -> Settings**.
 
 ## Requirements
@@ -126,6 +127,14 @@ npm run release:zip
 This generates `reformbox.zip` at the project root, ready to upload in **WordPress Admin -> Plugins -> Add New Plugin -> Upload Plugin**.
 
 The ZIP intentionally includes both compiled assets and the original `src/`, `package.json`, and `webpack.config.js` files so WordPress.org reviewers can inspect the human-readable source that produced the build output.
+
+Packaging (`npm run release:zip`, `npm run package:zip`, and the `--svn-dir` sync) stops before writing anything when:
+
+- the version declarations disagree (the same check as `npm run check:version`);
+- an entry listed in `files` in `package.json` is missing, such as `build/` before `npm run build`;
+- an entry in the plugin root is neither shipped through `files` nor listed as development-only at the top of `scripts/plugin-zip.js`, so a new file is never dropped from the ZIP by accident. Git-ignored entries are skipped.
+
+On success it prints every packed file, the ZIP size, its SHA-256, and the commit it was built from. A warning lists shipped paths that differ from that commit; the ZIP is still written.
 
 ### WordPress.org Release
 
@@ -173,8 +182,8 @@ reformbox/
 - **Server-side rendering** - PHP `render_block_core/{name}` filters inject lightbox markup on the frontend
 - **Split group rendering** - In `split` mode, child `core/group` blocks are mapped into preview/modal output with safe modal fallback
 - **Non-destructive** - No `save()` modifications, so blocks remain valid with or without the plugin active
-- **Lazy loading** - CSS/JS only enqueued when a page contains lightbox-enabled blocks
-- **Deferred video loading** - Self-lightbox videos avoid eager preload/autoplay until the overlay is opened
+- **Lazy loading** - CSS/JS only enqueued when a page contains lightbox-enabled blocks; the same applies to the inline CSS for custom overlay backgrounds
+- **Deferred video loading** - Self-lightbox videos avoid eager preload/autoplay until the overlay is opened. An autoplay video then plays on opening unless the visitor prefers reduced motion; then it opens paused with its controls shown
 - **Lightweight frontend** - Vanilla JS with no WordPress dependencies (~2.3 KB minified)
 
 ### Core Layout Reference
@@ -232,7 +241,20 @@ Override these classes in your theme:
 .reformbox-overlay--media { }   /* Image/Video variant */
 ```
 
+The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .reformbox-lightbox-container`, so that core's image lightbox styles cannot override it. To change it, use a selector at least that specific.
+
 ## Changelog
+
+### 0.3.6
+
+- Verified the plugin against WordPress 7.2 (front end, editor, and core image lightbox delegation) and raised `Tested up to` to 7.2
+- Changed the mouse cursor on Group and Paragraph triggers from `zoom-in` to `pointer`. They are buttons that open a card dialog, and in split mode the dialog shows different content, so a magnifier implied an enlargement that never happens. Core image lightboxes and video poster triggers keep `zoom-in`
+- Stopped the lightbox content from showing the `zoom-out` "click to close" cursor, since clicking the content never closed the dialog (core's image lightbox stopped closing on image clicks and dropped the cursor there too, in Gutenberg #78898). Text now shows the text-selection cursor (I-beam) and links the pointer. `zoom-out` stays on the backdrop that closes the dialog, and is dropped there too when "Close on Overlay Click" is turned off
+- Stopped printing the custom overlay background CSS on every page. Once the color or opacity differed from the defaults, the `<style id="reformbox-overlay-inline-inline-css">` block appeared in the `<head>` of all pages, lightbox or not. The ReformBox rules are now attached to the `reformbox-view` stylesheet and print only where a ReformBox lightbox renders; the core image lightbox rule prints only where core renders an image lightbox (`reformbox-core-overlay-inline`). Both block and classic themes are covered
+- Made the close button follow a custom overlay background: it turns white or black when that keeps at least 3:1 WCAG contrast whatever page shows through the background. It used to keep its default color, so a dark background hid it. The core image lightbox's close and previous/next buttons follow the core background setting the same way. On a faint or mid-tone background, where neither white nor black can keep 3:1, the buttons keep the color they have with the default background, as in 0.3.5. With the default background, nothing changes
+- Prefixed the open/close animation keyframes with `reformbox-` so they no longer share names with the core image lightbox. Only the last `@keyframes` rule with a given name applies page-wide, so on pages with both lightboxes ReformBox's copy overrode core's animation. WordPress 7.2 adds a crop (`clip-path`) to core's zoom, and opening a cropped image showed the whole uncropped image spilling out on the first frame. ReformBox's own animation looks the same
+- Stopped autoplay videos from playing on opening for visitors with `prefers-reduced-motion: reduce`. They open paused and play from their controls, which are shown even if the video was saved without them. This matches core's Video block, which stops autoplay for these visitors from WordPress 7.2. Videos without autoplay are unchanged
+- Fixed videos with a minimum width or height (the WordPress 7.2 Video block dimensions support, saved as an inline `min-width` / `min-height` on `<video>`) overflowing the lightbox on small screens. The inline size beat the lightbox sizing, so a 375px screen showed a cropped corner with the controls cut off. The lightbox now pins the media box size with `!important`; shadow, duotone and the saved markup are left as they are
 
 ### 0.3.5
 

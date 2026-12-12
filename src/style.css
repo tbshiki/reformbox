@@ -209,21 +209,32 @@
 	max-height: 90vh;
 }
 
+/* The lightbox owns the media box: view.js sizes it to the viewport. The
+   declarations are !important because the copied block markup can carry an
+   inline size that would otherwise win, e.g. WP 7.2's video min-width /
+   min-height support, saved as `<video style="min-width:900px">`, which left
+   a narrow screen showing a cropped corner with the controls cut off. Only
+   the box size is pinned; shadow, duotone and other looks still apply. */
 .reformbox-overlay--media .reformbox-content video,
 .reformbox-overlay--media .reformbox-content .wp-block-video video,
 .reformbox-overlay--media .reformbox-content .wp-block-image img {
-	height: var(--wp--lightbox-image-height);
-	max-height: calc(100vh - 80px);
-	max-width: calc(100vw - 32px);
-	min-height: var(--wp--lightbox-image-height);
-	min-width: var(--wp--lightbox-image-width);
-	width: var(--wp--lightbox-image-width);
+	height: var(--wp--lightbox-image-height) !important;
+	max-height: calc(100vh - 80px) !important;
+	max-width: calc(100vw - 32px) !important;
+	min-height: var(--wp--lightbox-image-height) !important;
+	min-width: var(--wp--lightbox-image-width) !important;
+	width: var(--wp--lightbox-image-width) !important;
 }
 
 /* ------------------------------------------------------------------
  * Animations
  * ----------------------------------------------------------------*/
 
+/* The keyframes mirror core's image lightbox but carry a `reformbox-` prefix.
+   Only the last @keyframes rule with a given name applies, page-wide, so
+   sharing core's names let whichever stylesheet printed last animate both
+   lightboxes. WP 7.2 added a `clip-path` to core's zoom keyframes for cropped
+   thumbnails, which ReformBox's copy dropped from core's animation. */
 @media (prefers-reduced-motion: no-preference) {
 
 	.reformbox-overlay.reformbox-animation-zoom.reformbox-active {
@@ -233,11 +244,11 @@
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.reformbox-active .reformbox-lightbox-container {
-		animation: lightbox-zoom-in 0.4s;
+		animation: reformbox-lightbox-zoom-in 0.4s;
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.reformbox-active .scrim {
-		animation: turn-on-visibility 0.4s forwards;
+		animation: reformbox-turn-on-visibility 0.4s forwards;
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.show-closing-animation:not(.reformbox-active) {
@@ -245,15 +256,15 @@
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.show-closing-animation:not(.reformbox-active) .reformbox-lightbox-container {
-		animation: lightbox-zoom-out 0.4s forwards;
+		animation: reformbox-lightbox-zoom-out 0.4s forwards;
 	}
 
 	.reformbox-overlay.reformbox-animation-zoom.show-closing-animation:not(.reformbox-active) .scrim {
-		animation: turn-off-visibility 0.4s forwards;
+		animation: reformbox-turn-off-visibility 0.4s forwards;
 	}
 }
 
-@keyframes turn-on-visibility {
+@keyframes reformbox-turn-on-visibility {
 
 	0% {
 		opacity: 0;
@@ -264,7 +275,7 @@
 	}
 }
 
-@keyframes turn-off-visibility {
+@keyframes reformbox-turn-off-visibility {
 
 	0% {
 		opacity: 1;
@@ -282,7 +293,7 @@
 	}
 }
 
-@keyframes lightbox-zoom-in {
+@keyframes reformbox-lightbox-zoom-in {
 
 	0% {
 		transform: translate(calc((-100vw + var(--wp--lightbox-scrollbar-width, 0px)) / 2 + var(--wp--lightbox-initial-left-position, 0px)), calc(-50vh + var(--wp--lightbox-initial-top-position, 0px))) scale(var(--wp--lightbox-scale, 1));
@@ -293,7 +304,7 @@
 	}
 }
 
-@keyframes lightbox-zoom-out {
+@keyframes reformbox-lightbox-zoom-out {
 
 	0% {
 		transform: translate(-50%, -50%) scale(1);
@@ -381,6 +392,34 @@ body.reformbox-open {
  * Trigger cursor
  * ----------------------------------------------------------------*/
 
-[data-reformbox-trigger] {
-	cursor: zoom-in;
+/* Core uses zoom-in only for images, which reappear unchanged but larger.
+   Group and paragraph triggers open a content dialog instead: a card capped at
+   960px, often no larger than the original, and in split mode showing different
+   content altogether. They are role="button", so they get the button cursor.
+   Video triggers keep zoom-in from the baseline rule at the top of the file.
+   :where() keeps the old 0,1,0 specificity, so a theme's class rule on the
+   block still overrides it. */
+[data-reformbox-trigger]:where(:not(.reformbox-video-trigger)) {
+	cursor: pointer;
+}
+
+/* ------------------------------------------------------------------
+ * Overlay cursor
+ * ----------------------------------------------------------------*/
+
+/* The overlay's zoom-out says "click to close", but view.js closes only on
+   clicks outside the container. Core reached the same behavior in Gutenberg
+   #78898 and set its container to `cursor: default`. `auto` renders the same
+   arrow over media and keeps the I-beam over text and the hand over links in
+   content dialogs. The selector carries both overlay classes because core's
+   `.wp-lightbox-overlay .lightbox-image-container` matches the same element and
+   can print after this file, where equal specificity would lose to it. */
+.reformbox-overlay.wp-lightbox-overlay .reformbox-lightbox-container {
+	cursor: auto;
+}
+
+/* With overlay click-to-close turned off, nothing on the backdrop closes it,
+   so the whole overlay falls back to the browser's cursor. */
+.reformbox-overlay.wp-lightbox-overlay[data-reformbox-overlay-close="false"] {
+	cursor: auto;
 }

@@ -1,0 +1,356 @@
+const { test, expect } = require( '@playwright/test' );
+
+/**
+ * RB-47. The overlay background settings print inline CSS only on pages that
+ * render the lightbox it styles: the ReformBox rules ride on the reformbox-view
+ * stylesheet, and the core image lightbox rule on its own handle, enqueued once
+ * core has rendered a lightbox.
+ *
+ * Block themes render the template before wp_head() and classic themes render
+ * the content after it, so every case runs in both. The classic theme runs a
+ * second time with the WP 6.9+ output buffer turned off, where styles enqueued
+ * late print in the footer as they did in WP 6.4 to 6.8. The theme and the
+ * non-default settings are switched per request by
+ * tests/e2e/fixtures/reformbox-e2e.php.
+ */
+
+const REFORMBOX_RULE = '.reformbox-overlay .scrim{';
+const CORE_RULE = '.wp-lightbox-overlay:not(.reformbox-overlay) .scrim{';
+
+// ReformBox's video trigger carries `wp-lightbox-container` too, so narrow to core's image.
+const CORE_LIGHTBOX = 'figure.wp-block-image.wp-lightbox-container';
+
+// Matches tests/e2e/fixtures/reformbox-e2e.php: ReformBox #ffffff at 50, core #000000 at 70.
+const CUSTOM = { 'reformbox-e2e-overlay': 'custom' };
+
+// RB-48. The close (and core's prev/next) buttons take white or black from the
+// background color in each variant of tests/e2e/fixtures/reformbox-e2e.php.
+const WHITE = 'rgb(255, 255, 255)';
+const BLACK = 'rgb(0, 0, 0)';
+const BUTTON_COLORS = {
+	custom: { reformbox: BLACK, core: WHITE },
+	dark: { reformbox: WHITE, core: BLACK },
+	// RB-62. Just past the opacity where the icon keeps 3:1 over any page.
+	edge: { reformbox: WHITE, core: BLACK },
+};
+
+/*
+ * RB-58 / RB-62. Backgrounds where neither white nor black keeps 3:1 over
+ * every page that may show through, so no button color is printed and the
+ * buttons keep the color they have with the default background. Each is a
+ * color RB-48 alone would give a white or black icon.
+ */
+const THEME_COLOR_VARIANTS = {
+	// Black just under the 42% where white takes over; core black at 30.
+	faint: {
+		reformbox: 'rgba(0, 0, 0, 0.41)',
+		core: 'rgba(0, 0, 0, 0.3)',
+	},
+	// Mid-tones: #757575 at 70 and #404040 at 50.
+	mid: {
+		reformbox: 'rgba(117, 117, 117, 0.7)',
+		core: 'rgba(64, 64, 64, 0.5)',
+	},
+	// Short of 3:1 only once the blend is rounded toward the worst case (the
+	// browser paints whole 8-bit values): white at 35 for the black icon,
+	// #020202 at 42 for the white one. Unrounded, both would get an icon.
+	rounding: {
+		reformbox: 'rgba(255, 255, 255, 0.35)',
+		core: 'rgba(2, 2, 2, 0.42)',
+	},
+};
+
+// The rules that color the buttons (see get_overlay_css()).
+const CLOSE_COLOR_RULE = '--reformbox-close-color:';
+const CORE_BUTTON_RULE = '.wp-lightbox-navigation-button{fill:';
+const CORE_BUTTONS = [
+	'.close-button', // WP 6.4 to 6.9.
+	'.wp-lightbox-close-button', // WP 7.0+.
+	'.wp-lightbox-navigation-button', // WP 7.0+, hidden outside galleries.
+]
+	.map(
+		( button ) => `.wp-lightbox-overlay:not(.reformbox-overlay) ${ button }`
+	)
+	.join( ',' );
+
+const THEMES = [
+	{
+		label: 'ブロックテーマ',
+		query: {},
+		classic: false,
+		lateStylesIn: 'head',
+	},
+	{
+		label: 'クラシックテーマ',
+		query: { 'reformbox-e2e-theme': 'classic' },
+		classic: true,
+		// WP 6.9+ moves them into <head>, older versions print them in the footer.
+		lateStylesIn: null,
+	},
+	{
+		label: 'クラシックテーマ（後から予約した CSS をフッターに出力）',
+		query: {
+			'reformbox-e2e-theme': 'classic',
+			'reformbox-e2e-late-styles': 'footer',
+		},
+		classic: true,
+		lateStylesIn: 'body',
+	},
+];
+
+const inlineCss = ( page ) =>
+	page
+		.locator( 'style' )
+		.evaluateAll( ( styles ) =>
+			styles.map( ( style ) => style.textContent ).join( '\n' )
+		);
+
+const occurrences = ( haystack, needle ) => haystack.split( needle ).length - 1;
+
+// The icon is what the visitor sees, so read the fill the SVG path inherits.
+const buttonColors = ( page, selector ) =>
+	page.locator( selector ).evaluateAll( ( buttons ) =>
+		buttons.map( ( button ) => ( {
+			iconFill: window.getComputedStyle(
+				button.querySelector( 'svg path' )
+			).fill,
+			color: window.getComputedStyle( button ).color,
+		} ) )
+	);
+
+const scrimStyles = ( page, selector ) =>
+	page.locator( selector ).evaluateAll( ( scrims ) =>
+		scrims.map( ( scrim ) => {
+			const styles = window.getComputedStyle( scrim );
+			return {
+				backgroundColor: styles.backgroundColor,
+				opacity: styles.opacity,
+			};
+		} )
+	);
+
+for ( const theme of THEMES ) {
+	test.describe( `背景のインライン CSS: ${ theme.label }`, () => {
+		const open = async ( page, path, settings = CUSTOM ) => {
+			const query = new URLSearchParams( {
+				...theme.query,
+				...settings,
+			} ).toString();
+			await page.goto( query ? `${ path }?${ query }` : path );
+
+			// Guard: the switch must really have changed the theme.
+			await expect(
+				page.locator( '#reformbox-e2e-classic' )
+			).toHaveCount( theme.classic ? 1 : 0 );
+		};
+
+		test( 'ライトボックスの無いページには、どちらの規則も出ない', async ( {
+			page,
+		} ) => {
+			await open( page, '/reformbox-plain/' );
+
+			// The image is there, only without a lightbox.
+			await expect( page.locator( 'figure.wp-block-image' ) ).toHaveCount(
+				1
+			);
+			await expect( page.locator( CORE_LIGHTBOX ) ).toHaveCount( 0 );
+
+			const css = await inlineCss( page );
+			expect( occurrences( css, REFORMBOX_RULE ) ).toBe( 0 );
+			expect( occurrences( css, CORE_RULE ) ).toBe( 0 );
+			// The handle that printed both rules on every page up to 0.3.5.
+			await expect(
+				page.locator( '#reformbox-overlay-inline-inline-css' )
+			).toHaveCount( 0 );
+			await expect(
+				page.locator( '#reformbox-core-overlay-inline-inline-css' )
+			).toHaveCount( 0 );
+			await expect( page.locator( '#reformbox-view-css' ) ).toHaveCount(
+				0
+			);
+		} );
+
+		test( 'ReformBox だけのページには ReformBox の規則だけが 1 回出て、設定どおりの背景になる', async ( {
+			page,
+		} ) => {
+			await open( page, '/reformbox-fixtures/' );
+
+			// Several lightboxes, one rule.
+			const scrims = await scrimStyles(
+				page,
+				'.reformbox-overlay .scrim'
+			);
+			expect( scrims.length ).toBeGreaterThanOrEqual( 2 );
+
+			const css = await inlineCss( page );
+			expect( occurrences( css, REFORMBOX_RULE ) ).toBe( 1 );
+			expect( occurrences( css, CORE_RULE ) ).toBe( 0 );
+
+			// Printed right after the stylesheet it belongs to.
+			const inline = page.locator( 'style#reformbox-view-inline-css' );
+			await expect( inline ).toHaveCount( 1 );
+			expect(
+				await inline.evaluate(
+					( style ) => style.previousElementSibling?.id
+				)
+			).toBe( 'reformbox-view-css' );
+			if ( theme.lateStylesIn ) {
+				await expect(
+					page.locator(
+						`${ theme.lateStylesIn } style#reformbox-view-inline-css`
+					)
+				).toHaveCount( 1 );
+			}
+
+			for ( const scrim of scrims ) {
+				expect( scrim.backgroundColor ).toBe(
+					'rgba(255, 255, 255, 0.5)'
+				);
+			}
+		} );
+
+		test( 'コアの画像ライトボックスだけのページにはコアの規則だけが 1 回出て、設定どおりの背景になる', async ( {
+			page,
+		} ) => {
+			await open( page, '/reformbox-core-image/' );
+
+			await expect( page.locator( CORE_LIGHTBOX ) ).toHaveCount( 2 );
+
+			const css = await inlineCss( page );
+			expect( occurrences( css, CORE_RULE ) ).toBe( 1 );
+			expect( occurrences( css, REFORMBOX_RULE ) ).toBe( 0 );
+			await expect( page.locator( '#reformbox-view-css' ) ).toHaveCount(
+				0
+			);
+			if ( theme.lateStylesIn ) {
+				await expect(
+					page.locator(
+						`${ theme.lateStylesIn } style#reformbox-core-overlay-inline-inline-css`
+					)
+				).toHaveCount( 1 );
+			}
+
+			const scrims = await scrimStyles(
+				page,
+				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim'
+			);
+			expect( scrims.length ).toBeGreaterThanOrEqual( 1 );
+			for ( const scrim of scrims ) {
+				expect( scrim.backgroundColor ).toBe( 'rgba(0, 0, 0, 0.7)' );
+				expect( scrim.opacity ).toBe( '1' );
+			}
+		} );
+
+		test( '両方があるページには、それぞれの規則が 1 回ずつ出る', async ( {
+			page,
+		} ) => {
+			await open( page, '/' );
+
+			await expect(
+				page.locator( '.reformbox-overlay#demo-group-same' )
+			).toHaveCount( 1 );
+			await expect( page.locator( CORE_LIGHTBOX ) ).toHaveCount( 1 );
+
+			const css = await inlineCss( page );
+			expect( occurrences( css, REFORMBOX_RULE ) ).toBe( 1 );
+			expect( occurrences( css, CORE_RULE ) ).toBe( 1 );
+		} );
+
+		test( '設定が既定のままなら、両方があるページでも何も出さない', async ( {
+			page,
+		} ) => {
+			await open( page, '/', {} );
+
+			await expect( page.locator( CORE_LIGHTBOX ) ).toHaveCount( 1 );
+
+			const css = await inlineCss( page );
+			expect( occurrences( css, REFORMBOX_RULE ) ).toBe( 0 );
+			expect( occurrences( css, CORE_RULE ) ).toBe( 0 );
+			await expect(
+				page.locator( '#reformbox-view-inline-css' )
+			).toHaveCount( 0 );
+			await expect(
+				page.locator( '#reformbox-core-overlay-inline-inline-css' )
+			).toHaveCount( 0 );
+		} );
+
+		for ( const [ variant, expected ] of Object.entries( BUTTON_COLORS ) ) {
+			test( `閉じるボタンは背景色に合わせて白か黒になる（${ variant }）`, async ( {
+				page,
+			} ) => {
+				await open( page, '/', { 'reformbox-e2e-overlay': variant } );
+
+				const reformbox = await buttonColors(
+					page,
+					'.reformbox-overlay .reformbox-close'
+				);
+				expect( reformbox.length ).toBeGreaterThanOrEqual( 4 );
+				for ( const button of reformbox ) {
+					expect( button.iconFill ).toBe( expected.reformbox );
+				}
+
+				const core = await buttonColors( page, CORE_BUTTONS );
+				expect( core.length ).toBeGreaterThanOrEqual( 1 );
+				for ( const button of core ) {
+					expect( button.iconFill ).toBe( expected.core );
+					// Core can show text labels instead of icons.
+					expect( button.color ).toBe( expected.core );
+				}
+			} );
+		}
+
+		for ( const [ variant, scrimColors ] of Object.entries(
+			THEME_COLOR_VARIANTS
+		) ) {
+			test( `白も黒もどのページでも 3:1 を保てない背景なら、閉じるボタンは既定の設定と同じ色のまま（${ variant }）`, async ( {
+				page,
+			} ) => {
+				// The default settings print no CSS, so this is the default color.
+				await open( page, '/', {} );
+				const baseline = {
+					reformbox: await buttonColors(
+						page,
+						'.reformbox-overlay .reformbox-close'
+					),
+					core: await buttonColors( page, CORE_BUTTONS ),
+				};
+				expect( baseline.reformbox.length ).toBeGreaterThanOrEqual( 4 );
+				expect( baseline.core.length ).toBeGreaterThanOrEqual( 1 );
+				await open( page, '/', { 'reformbox-e2e-overlay': variant } );
+
+				// No button color is printed. This, not the colors below, is
+				// what fails if the decision is wrong: a theme's default color
+				// may itself be black or white (WP 7.2's Ipsum is near black).
+				const css = await inlineCss( page );
+				expect( occurrences( css, CLOSE_COLOR_RULE ) ).toBe( 0 );
+				expect( occurrences( css, CORE_BUTTON_RULE ) ).toBe( 0 );
+
+				// Guard: the backgrounds themselves still follow the settings.
+				for ( const scrim of await scrimStyles(
+					page,
+					'.reformbox-overlay .scrim'
+				) ) {
+					expect( scrim.backgroundColor ).toBe(
+						scrimColors.reformbox
+					);
+				}
+				for ( const scrim of await scrimStyles(
+					page,
+					'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim'
+				) ) {
+					expect( scrim.backgroundColor ).toBe( scrimColors.core );
+				}
+
+				expect(
+					await buttonColors(
+						page,
+						'.reformbox-overlay .reformbox-close'
+					)
+				).toEqual( baseline.reformbox );
+				expect( await buttonColors( page, CORE_BUTTONS ) ).toEqual(
+					baseline.core
+				);
+			} );
+		}
+	} );
+}

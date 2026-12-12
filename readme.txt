@@ -2,9 +2,9 @@
 Contributors: tbshiki
 Tags: lightbox, modal, gutenberg, blocks, popup
 Requires at least: 6.4
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.5
+Stable tag: 0.3.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -34,7 +34,7 @@ ReformBox extends WordPress Lightbox functionality beyond images. It currently s
 * Group split mode with Preview/Modal slot mapping
 * Safe split fallback: if no Modal slot is assigned, Preview content is used
 * Lazy-loaded assets (CSS/JS only loaded when needed)
-* Self-lightbox videos defer preload/autoplay until opened
+* Self-lightbox videos defer preload/autoplay until opened, and skip autoplay for visitors who prefer reduced motion
 * Core image workflow integration without overriding core image rendering
 * Global overlay background color and opacity controls in Settings > ReformBox
 * Plugin list row includes a Settings action link for quick access
@@ -75,6 +75,16 @@ Open `Settings > ReformBox` in WordPress Admin. You can set the ReformBox overla
 The same settings screen is also linked from the plugin row action (`Plugins > ReformBox > Settings`).
 
 == Changelog ==
+
+= 0.3.6 =
+* Verified against WordPress 7.2 and updated the tested-up-to version
+* Group and Paragraph triggers now show the pointer cursor instead of the magnifier, since they open a dialog rather than enlarge an image; video and core image lightboxes keep the magnifier
+* The lightbox content no longer shows the "click to close" cursor, which only appears on the backdrop that actually closes the dialog
+* Custom overlay background color and opacity CSS is now printed only on pages with a lightbox: the ReformBox rules where a ReformBox lightbox renders, the core image rule where a core image lightbox renders
+* With a custom overlay background, the close button (and the core image lightbox's previous/next buttons) turns white or black instead of keeping its default color, which a dark background could hide. It does so only when that color keeps at least 3:1 contrast whatever page shows through the background; on a faint or mid-tone background, where neither can, the buttons keep the color they have with the default background, as in 0.3.5
+* The lightbox animations no longer share keyframe names with the core image lightbox, so on pages with both they no longer override core's WordPress 7.2 zoom for cropped images
+* An autoplay video no longer starts playing when its lightbox opens for visitors who prefer reduced motion, as core's Video block does from WordPress 7.2; it opens paused and plays from its controls, which are shown even if the video was saved without them
+* A video with a minimum width or height (WordPress 7.2) now fits the lightbox on small screens; the inline size used to override the lightbox sizing, leaving a cropped corner with the controls cut off
 
 = 0.3.5 =
 * Preserved `inert` attributes owned by themes, WordPress core, or other plugins when a ReformBox lightbox closes

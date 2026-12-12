@@ -53,6 +53,20 @@ class ReformBox {
 	private $reserved_reformbox_ids = array();
 
 	/**
+	 * Cached overlay background CSS (null = not built yet).
+	 *
+	 * @var array{core:string,reformbox:string}|null
+	 */
+	private $overlay_css_cache = null;
+
+	/**
+	 * Whether the core image lightbox background CSS has been enqueued.
+	 *
+	 * @var bool
+	 */
+	private $core_overlay_css_enqueued = false;
+
+	/**
 	 * Initialize the singleton instance.
 	 */
 	public static function init() {
@@ -82,10 +96,12 @@ class ReformBox {
 		// Paragraph block (self-lightbox).
 		add_filter( 'render_block_core/paragraph', array( $this, 'render_trigger_block' ), 10, 2 );
 
+		// Core image lightbox background. Core adds its lightbox at priority 15.
+		add_filter( 'render_block_core/image', array( $this, 'enqueue_core_overlay_css' ), 20 );
+
 		// Overlay opacity settings.
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_menu', array( $this, 'register_settings_page' ) );
-		add_action( 'wp_enqueue_scripts', array( $this, 'output_overlay_css' ), 20 );
 		add_filter(
 			'plugin_action_links_' . REFORMBOX_PLUGIN_BASENAME,
 			array( $this, 'add_settings_action_link' )
@@ -236,6 +252,12 @@ class ReformBox {
 
 		if ( wp_style_is( 'reformbox-view', 'registered' ) ) {
 			wp_enqueue_style( 'reformbox-view' );
+
+			// Printed right after the stylesheet, so only on pages with a ReformBox lightbox.
+			$overlay_css = $this->get_overlay_css();
+			if ( '' !== $overlay_css['reformbox'] ) {
+				wp_add_inline_style( 'reformbox-view', $overlay_css['reformbox'] );
+			}
 		}
 		if ( wp_script_is( 'reformbox-view', 'registered' ) ) {
 			wp_enqueue_script( 'reformbox-view' );
@@ -441,11 +463,13 @@ class ReformBox {
 		}
 
 		// The close button carries both core class names: `wp-lightbox-close-button`
-		// is core's since WP 7.1, `close-button` was core's up to 7.0 and may be
-		// targeted by existing user CSS.
+		// is core's since WP 7.0, `close-button` was core's up to 6.9 and may be
+		// targeted by existing user CSS. Its fill follows the theme's text color
+		// like core's, unless a custom overlay background sets
+		// `--reformbox-close-color` (see get_overlay_icon_color()).
 		return sprintf(
 			'<div class="%1$s" id="%2$s" data-reformbox-dialog-type="%3$s" data-reformbox-overlay-close="%4$s" aria-hidden="true" role="dialog" aria-modal="true" aria-label="%5$s" tabindex="-1">'
-			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--wp--preset--color--contrast, currentColor)">'
+			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--reformbox-close-color, var(--wp--preset--color--contrast, currentColor))">'
 			. '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="m13.06 12 6.47-6.47-1.06-1.06L12 10.94 5.53 4.47 4.47 5.53 10.94 12l-6.47 6.47 1.06 1.06L12 13.06l6.47 6.47 1.06-1.06L13.06 12Z"></path></svg>'
 			. '</button>'
 			. '<div class="reformbox-lightbox-container lightbox-image-container"><div class="reformbox-content">%7$s</div></div>'
@@ -749,6 +773,44 @@ class ReformBox {
 		return $block_content;
 	}
 
+	/**
+	 * Image → enqueue the core lightbox background CSS once core has rendered a lightbox.
+	 *
+	 * The lightbox stays core's: the markup is returned untouched. Core marks the
+	 * figure with `wp-lightbox-container` (WP 6.4 to 7.1), which is also set when
+	 * the lightbox comes from theme.json rather than the block attributes.
+	 *
+	 * @param string $block_content Rendered block content.
+	 * @return string
+	 */
+	public function enqueue_core_overlay_css( $block_content ) {
+		if ( $this->core_overlay_css_enqueued ) {
+			return $block_content;
+		}
+
+		$overlay_css = $this->get_overlay_css();
+		if ( '' === $overlay_css['core'] || false === strpos( (string) $block_content, 'wp-lightbox-container' ) ) {
+			return $block_content;
+		}
+
+		$processor = new WP_HTML_Tag_Processor( (string) $block_content );
+		if ( ! $processor->next_tag( array( 'class_name' => 'wp-lightbox-container' ) ) ) {
+			return $block_content;
+		}
+
+		$this->core_overlay_css_enqueued = true;
+
+		$handle = 'reformbox-core-overlay-inline';
+		if ( ! wp_style_is( $handle, 'registered' ) ) {
+			wp_register_style( $handle, false, array(), REFORMBOX_VERSION );
+		}
+
+		wp_add_inline_style( $handle, $overlay_css['core'] );
+		wp_enqueue_style( $handle );
+
+		return $block_content;
+	}
+
 	// Settings.
 
 	/**
@@ -1013,6 +1075,78 @@ class ReformBox {
 	}
 
 	/**
+	 * Pick the close (and prev/next) button color for an overlay background.
+	 *
+	 * The page shows through the background, and what lies behind the buttons
+	 * is unknown here. A white icon has the least contrast when the page
+	 * behind is white, a black icon when it is black, so each is measured
+	 * against the background blended over that page: if it keeps 3:1 (WCAG's
+	 * minimum for icons) there, it keeps it over any page, images included.
+	 * The blend is rounded toward that worst case, as the browser paints whole
+	 * 8-bit values. Whichever of the two keeps more contrast is used; when
+	 * neither reaches 3:1 (a faint or mid-tone background) this returns '' and
+	 * the buttons keep the color they have with the default background (as in
+	 * 0.3.5): the theme's text color for core's buttons, the theme's `contrast`
+	 * preset or ReformBox's #111 for the ReformBox close button. At full opacity both measure the color
+	 * itself, so it picks whichever contrasts more with it.
+	 *
+	 * @param string $hex     Background hex color.
+	 * @param int    $opacity Background opacity percentage.
+	 * @return string '#ffffff', '#000000', or '' to keep the default color.
+	 */
+	private function get_overlay_icon_color( $hex, $opacity ) {
+		$min_contrast = 3;
+		$hex_value    = ltrim( $this->normalize_hex_color( $hex, '#ffffff' ), '#' );
+		$alpha        = $this->sanitize_opacity( $opacity ) / 100;
+		$over_white   = array();
+		$over_black   = array();
+
+		for ( $index = 0; $index < 3; $index++ ) {
+			$channel      = $alpha * hexdec( substr( $hex_value, $index * 2, 2 ) );
+			$over_white[] = min( 255, ceil( $channel + ( 1 - $alpha ) * 255 ) );
+			$over_black[] = floor( $channel );
+		}
+
+		$white_contrast = $this->get_contrast_ratio( 1, $this->get_relative_luminance( $over_white ) );
+		$black_contrast = $this->get_contrast_ratio( 0, $this->get_relative_luminance( $over_black ) );
+
+		if ( max( $white_contrast, $black_contrast ) < $min_contrast ) {
+			return '';
+		}
+
+		return $white_contrast > $black_contrast ? '#ffffff' : '#000000';
+	}
+
+	/**
+	 * WCAG relative luminance of an sRGB color.
+	 *
+	 * @param array<int|float> $channels Red, green and blue, 0 to 255.
+	 * @return float 0 (black) to 1 (white).
+	 */
+	private function get_relative_luminance( $channels ) {
+		$luminance = 0;
+
+		foreach ( array( 0.2126, 0.7152, 0.0722 ) as $index => $weight ) {
+			$channel    = $channels[ $index ] / 255;
+			$linear     = $channel <= 0.04045 ? $channel / 12.92 : pow( ( $channel + 0.055 ) / 1.055, 2.4 );
+			$luminance += $weight * $linear;
+		}
+
+		return $luminance;
+	}
+
+	/**
+	 * WCAG contrast ratio between two relative luminances.
+	 *
+	 * @param float $first  Relative luminance.
+	 * @param float $second Relative luminance.
+	 * @return float 1 to 21.
+	 */
+	private function get_contrast_ratio( $first, $second ) {
+		return ( max( $first, $second ) + 0.05 ) / ( min( $first, $second ) + 0.05 );
+	}
+
+	/**
 	 * Convert an opacity percentage to a CSS alpha value string.
 	 *
 	 * @param int $opacity Opacity percentage.
@@ -1023,9 +1157,19 @@ class ReformBox {
 	}
 
 	/**
-	 * Output custom overlay opacity CSS on the frontend.
+	 * Build the overlay background CSS for settings changed from their defaults.
+	 *
+	 * Split by target so each part is printed only on pages that render that
+	 * lightbox: `reformbox` from enqueue_frontend(), `core` from
+	 * enqueue_core_overlay_css(). An empty string means the default is in use.
+	 *
+	 * @return array{core:string,reformbox:string}
 	 */
-	public function output_overlay_css() {
+	private function get_overlay_css() {
+		if ( null !== $this->overlay_css_cache ) {
+			return $this->overlay_css_cache;
+		}
+
 		$default_core_opacity    = 90;
 		$default_overlay_opacity = 90;
 		$default_core_color      = '#ffffff';
@@ -1036,7 +1180,8 @@ class ReformBox {
 		$overlay_opacity = $this->sanitize_opacity( get_option( 'reformbox_overlay_opacity', $default_overlay_opacity ) );
 		$overlay_color   = $this->sanitize_overlay_color( get_option( 'reformbox_overlay_color', $default_overlay_color ) );
 
-		$rules = array();
+		$core_css      = '';
+		$reformbox_css = '';
 
 		if ( $default_core_opacity !== $core_opacity || $default_core_color !== $core_color ) {
 			/*
@@ -1045,38 +1190,55 @@ class ReformBox {
 			 * color, which would otherwise multiply with the alpha below. It stays
 			 * a plain declaration (this selector already outranks core's) so core's
 			 * fade-in animation still wins while it runs.
+			 *
+			 * Core paints its close button (`close-button` up to WP 6.9,
+			 * `wp-lightbox-close-button` from 7.0) and its prev/next buttons
+			 * with the theme's text color in a `style` attribute, hence
+			 * `!important` for the white or black that suits the background.
+			 * `color` covers the text labels core can show instead of icons.
+			 * When neither keeps 3:1 over any page, they keep core's color
+			 * (see get_overlay_icon_color()).
 			 */
-			$rules[] = sprintf(
+			$core_css = sprintf(
 				'.wp-lightbox-overlay:not(.reformbox-overlay) .scrim{background-color:rgba(%1$s,%2$s)!important;opacity:1}',
 				$this->get_color_rgb( $core_color ),
 				$this->get_opacity_alpha( $core_opacity )
 			);
+
+			$core_icon_color = $this->get_overlay_icon_color( $core_color, $core_opacity );
+			if ( '' !== $core_icon_color ) {
+				$core_css .= sprintf(
+					'.wp-lightbox-overlay:not(.reformbox-overlay) .close-button,'
+					. '.wp-lightbox-overlay:not(.reformbox-overlay) .wp-lightbox-close-button,'
+					. '.wp-lightbox-overlay:not(.reformbox-overlay) .wp-lightbox-navigation-button{fill:%1$s!important;color:%1$s!important}',
+					$core_icon_color
+				);
+			}
 		}
 
 		if ( $default_overlay_opacity !== $overlay_opacity || $default_overlay_color !== $overlay_color ) {
-			$overlay_rgb   = $this->get_color_rgb( $overlay_color );
-			$overlay_alpha = $this->get_opacity_alpha( $overlay_opacity );
+			$overlay_rgb        = $this->get_color_rgb( $overlay_color );
+			$overlay_alpha      = $this->get_opacity_alpha( $overlay_opacity );
+			$overlay_icon_color = $this->get_overlay_icon_color( $overlay_color, $overlay_opacity );
 
-			$rules[] = sprintf(
-				'.reformbox-overlay .scrim{--reformbox-overlay-rgb:%1$s;--reformbox-overlay-alpha:%2$s;background-color:rgba(%1$s,%2$s)!important}',
-				$overlay_rgb,
-				$overlay_alpha
-			);
-			$rules[] = sprintf(
-				'.reformbox-overlay[data-reformbox-dialog-type="content"] .scrim{background-color:rgba(%1$s,%2$s)!important}',
-				$overlay_rgb,
-				$overlay_alpha
-			);
-		}
-
-		if ( ! empty( $rules ) ) {
-			$handle = 'reformbox-overlay-inline';
-			if ( ! wp_style_is( $handle, 'registered' ) ) {
-				wp_register_style( $handle, false, array(), REFORMBOX_VERSION );
+			// Without the variable, the close button keeps its default color.
+			if ( '' !== $overlay_icon_color ) {
+				$reformbox_css = sprintf( '.reformbox-overlay{--reformbox-close-color:%s}', $overlay_icon_color );
 			}
 
-			wp_enqueue_style( $handle );
-			wp_add_inline_style( $handle, implode( '', $rules ) );
+			$reformbox_css .= sprintf(
+				'.reformbox-overlay .scrim{--reformbox-overlay-rgb:%1$s;--reformbox-overlay-alpha:%2$s;background-color:rgba(%1$s,%2$s)!important}'
+				. '.reformbox-overlay[data-reformbox-dialog-type="content"] .scrim{background-color:rgba(%1$s,%2$s)!important}',
+				$overlay_rgb,
+				$overlay_alpha
+			);
 		}
+
+		$this->overlay_css_cache = array(
+			'core'      => $core_css,
+			'reformbox' => $reformbox_css,
+		);
+
+		return $this->overlay_css_cache;
 	}
 }

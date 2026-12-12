@@ -1,0 +1,99 @@
+<?php
+/**
+ * Per-request switches for the E2E Playground. Never shipped.
+ *
+ * Loaded as a must-use plugin by playground/blueprint.with-content.json. The
+ * suite shares one WordPress instance, so these switch the theme and the
+ * overlay settings through the query string instead of storing them:
+ *
+ * - reformbox-e2e-theme=classic       Render with the minimal classic theme in
+ *                                     tests/e2e/fixtures/classic-theme, so the
+ *                                     content renders after wp_head().
+ * - reformbox-e2e-late-styles=footer  Opt out of the output buffer that WP 6.9+
+ *                                     uses in classic themes to move late styles
+ *                                     into <head>, so they print in the footer
+ *                                     as in WP 6.4 to 6.8.
+ * - reformbox-e2e-overlay=custom      Non-default overlay backgrounds: ReformBox
+ *                                     white at 50, core black at 70.
+ * - reformbox-e2e-overlay=dark        The other way round: ReformBox black at
+ *                                     80, core white at 80.
+ * - reformbox-e2e-overlay=faint       Too faint for white or black buttons to
+ *                                     keep 3:1 over any page: ReformBox black
+ *                                     at 41 (white takes over at 42), core
+ *                                     black at 30.
+ * - reformbox-e2e-overlay=mid         Mid-tones where neither can either:
+ *                                     ReformBox #757575 at 70, core #404040
+ *                                     at 50.
+ * - reformbox-e2e-overlay=edge        Just past those thresholds: ReformBox
+ *                                     black at 42, core white at 36.
+ * - reformbox-e2e-overlay=rounding    Short of 3:1 only once the blend is
+ *                                     rounded toward the worst case:
+ *                                     ReformBox white at 35, core #020202 at
+ *                                     42.
+ *
+ * @package ReformBox
+ */
+
+// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only switches for a local test site.
+
+if ( isset( $_GET['reformbox-e2e-theme'] ) && 'classic' === $_GET['reformbox-e2e-theme'] ) {
+	$reformbox_e2e_theme = static function () {
+		return 'reformbox-e2e-classic';
+	};
+	add_filter( 'stylesheet', $reformbox_e2e_theme );
+	add_filter( 'template', $reformbox_e2e_theme );
+}
+
+if ( isset( $_GET['reformbox-e2e-late-styles'] ) && 'footer' === $_GET['reformbox-e2e-late-styles'] ) {
+	add_filter( 'wp_should_output_buffer_template_for_enhancement', '__return_false' );
+}
+
+$reformbox_e2e_overlays = array(
+	'custom'   => array(
+		'reformbox_overlay_opacity'      => 50,
+		'reformbox_overlay_color'        => '#ffffff',
+		'reformbox_core_overlay_opacity' => 70,
+		'reformbox_core_overlay_color'   => '#000000',
+	),
+	'dark'     => array(
+		'reformbox_overlay_opacity'      => 80,
+		'reformbox_overlay_color'        => '#000000',
+		'reformbox_core_overlay_opacity' => 80,
+		'reformbox_core_overlay_color'   => '#ffffff',
+	),
+	'faint'    => array(
+		'reformbox_overlay_opacity'      => 41,
+		'reformbox_overlay_color'        => '#000000',
+		'reformbox_core_overlay_opacity' => 30,
+		'reformbox_core_overlay_color'   => '#000000',
+	),
+	'mid'      => array(
+		'reformbox_overlay_opacity'      => 70,
+		'reformbox_overlay_color'        => '#757575',
+		'reformbox_core_overlay_opacity' => 50,
+		'reformbox_core_overlay_color'   => '#404040',
+	),
+	'edge'     => array(
+		'reformbox_overlay_opacity'      => 42,
+		'reformbox_overlay_color'        => '#000000',
+		'reformbox_core_overlay_opacity' => 36,
+		'reformbox_core_overlay_color'   => '#ffffff',
+	),
+	'rounding' => array(
+		'reformbox_overlay_opacity'      => 35,
+		'reformbox_overlay_color'        => '#ffffff',
+		'reformbox_core_overlay_opacity' => 42,
+		'reformbox_core_overlay_color'   => '#020202',
+	),
+);
+
+if ( isset( $_GET['reformbox-e2e-overlay'] ) && is_string( $_GET['reformbox-e2e-overlay'] ) && isset( $reformbox_e2e_overlays[ $_GET['reformbox-e2e-overlay'] ] ) ) {
+	foreach ( $reformbox_e2e_overlays[ $_GET['reformbox-e2e-overlay'] ] as $reformbox_e2e_name => $reformbox_e2e_value ) {
+		add_filter(
+			"pre_option_{$reformbox_e2e_name}",
+			static function () use ( $reformbox_e2e_value ) {
+				return $reformbox_e2e_value;
+			}
+		);
+	}
+}
