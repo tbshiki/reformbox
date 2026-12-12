@@ -2,7 +2,7 @@ node_modules/
 build/
 vendor/
 
-# Playwright (tests/e2e) の実行結果
+# Playwright (tests/e2e) results
 test-results/
 playwright-report/
 blob-report/
