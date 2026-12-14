@@ -402,6 +402,9 @@ class ReformBox {
 	/**
 	 * Build preview/modal HTML for split Group mode.
 	 *
+	 * The preview is empty when there is Modal content but nothing to show in the
+	 * page: that content was meant for the dialog only.
+	 *
 	 * @param string $block_content Original rendered Group HTML.
 	 * @param array  $block         Parsed Group block.
 	 * @return array{preview:string,modal:string}
@@ -440,16 +443,19 @@ class ReformBox {
 		$preview_inner = $this->render_blocks_html( $preview_blocks );
 		$modal_inner   = $this->render_blocks_html( $modal_blocks );
 
-		$preview_source = '' !== trim( $preview_inner )
-			? $preview_inner
-			: $block_content;
-		$modal_source   = '' !== trim( $modal_inner )
-			? $modal_inner
-			: $preview_source;
+		$has_preview = ! $this->is_empty_output( $preview_inner );
+		$has_modal   = ! $this->is_empty_output( $modal_inner );
+
+		if ( ! $has_preview && ! $has_modal ) {
+			return array(
+				'preview' => $block_content,
+				'modal'   => $block_content,
+			);
+		}
 
 		return array(
-			'preview' => $this->replace_group_inner_html( $block_content, $preview_source ),
-			'modal'   => $this->replace_group_inner_html( $block_content, $modal_source ),
+			'preview' => $has_preview ? $this->replace_group_inner_html( $block_content, $preview_inner ) : '',
+			'modal'   => $this->replace_group_inner_html( $block_content, $has_modal ? $modal_inner : $preview_inner ),
 		);
 	}
 
@@ -527,6 +533,29 @@ class ReformBox {
 		}
 
 		return $processor->get_updated_html();
+	}
+
+	/**
+	 * Build the trigger for a split Group with nothing to preview: a button in the
+	 * Group's own wrapper.
+	 *
+	 * The button is the trigger, not the wrapper, so that no button ends up inside
+	 * another one. `wp-element-button` is core's class for the theme's button style.
+	 *
+	 * @param string $block_content Original rendered Group HTML.
+	 * @param string $id            Target lightbox ID.
+	 * @return string Trigger HTML.
+	 */
+	private function build_details_trigger( $block_content, $id ) {
+		$button = sprintf(
+			'<button type="button" class="reformbox-details-trigger wp-element-button">%s</button>',
+			esc_html__( 'Open details', 'reformbox' )
+		);
+		$button = '<div>' . $this->add_trigger_attribute( $button, $id ) . '</div>';
+		$html   = $this->replace_group_inner_html( $block_content, $button );
+
+		// Without a wrapper to fill, the original comes back, Modal content included.
+		return $html === $block_content ? $button : $html;
 	}
 
 	/**
@@ -819,7 +848,9 @@ class ReformBox {
 			$overlay_source = $split_content['modal'];
 		}
 
-		$trigger_content = $this->add_trigger_attribute( $trigger_source, $id );
+		$trigger_content = '' === $trigger_source
+			? $this->build_details_trigger( $block_content, $id )
+			: $this->add_trigger_attribute( $trigger_source, $id );
 		$overlay_content = $this->get_lightbox_overlay( $overlay_source, $id, $block['attrs'] );
 
 		return $trigger_content . $overlay_content;
