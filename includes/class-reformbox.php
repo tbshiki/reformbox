@@ -67,11 +67,11 @@ class ReformBox {
 	private $core_overlay_css_enqueued = false;
 
 	/**
-	 * How many ReformBox Groups are being rendered around the current block.
+	 * Content of the enabled Group being rendered, or null outside of one.
 	 *
-	 * @var int
+	 * @var array|null
 	 */
-	private $container_depth = 0;
+	private $open_container = null;
 
 	/**
 	 * Initialize the singleton instance.
@@ -721,13 +721,10 @@ class ReformBox {
 			return $parsed_block;
 		}
 
-		// A block that is rendered again may still carry the mark set below.
-		unset( $parsed_block['reformboxContainer'] );
-
 		$name    = isset( $parsed_block['blockName'] ) ? $parsed_block['blockName'] : '';
 		$enabled = ! empty( $parsed_block['attrs']['reformboxEnabled'] );
 
-		if ( $this->container_depth > 0 ) {
+		if ( null !== $this->open_container ) {
 			if ( $enabled ) {
 				$parsed_block['attrs']['reformboxEnabled'] = false;
 			}
@@ -746,11 +743,26 @@ class ReformBox {
 		}
 
 		if ( 'core/group' === $name && $enabled ) {
-			++$this->container_depth;
-			$parsed_block['reformboxContainer'] = true;
+			$this->open_container = $this->get_container_content( $parsed_block );
 		}
 
 		return $parsed_block;
+	}
+
+	/**
+	 * What identifies a Group from the start to the end of its rendering.
+	 *
+	 * Not its attributes, which other plugins can still change in between, and not
+	 * a mark on the block: core names CSS classes after a hash of the whole block.
+	 *
+	 * @param array $block Parsed block data.
+	 * @return array
+	 */
+	private function get_container_content( $block ) {
+		return array(
+			isset( $block['innerBlocks'] ) ? $block['innerBlocks'] : array(),
+			isset( $block['innerHTML'] ) ? $block['innerHTML'] : '',
+		);
 	}
 
 	/**
@@ -767,12 +779,12 @@ class ReformBox {
 
 		/*
 		 * Pairs with follow_parent_container(), after the split mode re-render
-		 * above, which still runs inside this Group. It goes by the mark, not by
-		 * reformboxEnabled: another plugin can change that attribute in between,
-		 * and a missed step back would switch off every lightbox after this one.
+		 * above, which still runs inside this Group. Not only for a Group that is
+		 * still enabled: another plugin can switch it off in between, and leaving
+		 * it open would switch off every lightbox after this one.
 		 */
-		if ( ! empty( $block['reformboxContainer'] ) ) {
-			$this->container_depth = max( 0, $this->container_depth - 1 );
+		if ( null !== $this->open_container && $this->get_container_content( $block ) === $this->open_container ) {
+			$this->open_container = null;
 		}
 
 		return $html;

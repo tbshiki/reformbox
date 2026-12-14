@@ -469,3 +469,65 @@ for ( const { when, insideKeepsLightbox } of [
 		] );
 	} );
 }
+
+/*
+ * Core names the CSS class for a Group's own presets (the `settings`
+ * attribute) after a hash of the whole parsed block: once for the CSS, before
+ * the block renders, and once for the markup, after it. A block changed in
+ * between gets a class that no CSS rule has, and the presets are lost.
+ */
+test( 'Front end: an enabled Group keeps the class that its own presets are printed for', async ( {
+	page,
+} ) => {
+	const withPalette = ( text, attrs = {} ) =>
+		group(
+			{
+				...attrs,
+				settings: {
+					color: {
+						palette: {
+							custom: [
+								{
+									slug: 'rb-test',
+									name: 'Test',
+									color: '#123456',
+								},
+							],
+						},
+					},
+				},
+			},
+			paragraph( text )
+		);
+	const post = await createPost(
+		page,
+		withPalette( 'plain palette' ) +
+			withPalette( 'lightbox palette', {
+				reformboxEnabled: true,
+				reformboxId: 'rb68-palette',
+			} )
+	);
+	await page.goto( post.link );
+
+	// For every copy of the text: does a style rule name its Group's class?
+	const groupsWithPresets = ( text ) =>
+		page.getByText( text, { exact: true } ).evaluateAll( ( paragraphs ) => {
+			const css = [ ...document.querySelectorAll( 'style' ) ]
+				.map( ( style ) => style.textContent )
+				.join( '\n' );
+			return paragraphs.map( ( element ) => {
+				const name = [
+					...element.closest( '.wp-block-group' ).classList,
+				].find( ( token ) => token.startsWith( 'wp-settings-' ) );
+				return !! name && css.includes( `.${ name }` );
+			} );
+		} );
+
+	// Control: a plain Group.
+	expect( await groupsWithPresets( 'plain palette' ) ).toEqual( [ true ] );
+	// In the page and in the dialog.
+	expect( await groupsWithPresets( 'lightbox palette' ) ).toEqual( [
+		true,
+		true,
+	] );
+} );
