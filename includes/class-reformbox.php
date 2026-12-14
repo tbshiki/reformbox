@@ -418,12 +418,14 @@ class ReformBox {
 		if (
 			'' === $open
 			|| '' === $close
-			|| count( array_keys( $chunks, null, true ) ) < count( $block['innerBlocks'] )
+			|| count( array_keys( $chunks, null, true ) ) < count( $instance->inner_blocks )
 			|| ! str_starts_with( $block_content, $open )
 			|| ! str_ends_with( $block_content, $close )
 		) {
 			return $block_content;
 		}
+
+		$content = substr( $block_content, strlen( $open ), -strlen( $close ) );
 
 		/*
 		 * In themes without a theme.json, core puts a container into the Group. It
@@ -432,8 +434,9 @@ class ReformBox {
 		 * front of the wrapper. So no tag in the content starts or ends a line. It
 		 * is only there for other plugins to see: the slots are rendered again.
 		 */
-		$content = substr( $block_content, strlen( $open ), -strlen( $close ) );
-		$content = preg_replace( '/(?<=>)\s+|\s+(?=<)/', ' ', $content ) ?? $content;
+		if ( ! wp_theme_has_theme_json() ) {
+			$content = preg_replace( '/(?<=>)\s++|(?<!\s)\s++(?=<)/', ' ', $content ) ?? $content;
+		}
 
 		return $open . self::CONTENT_START . $content . self::CONTENT_END . $close;
 	}
