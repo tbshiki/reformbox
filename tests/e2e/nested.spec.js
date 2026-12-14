@@ -90,6 +90,18 @@ const editorState = ( page ) =>
 const find = ( state, name ) =>
 	state.blocks.find( ( block ) => block.name === name );
 
+const openBlockSettings = ( page, blockClientId ) =>
+	page.evaluate( ( clientId ) => {
+		const { dispatch } = window.wp.data;
+		dispatch( 'core/preferences' ).set(
+			'core/edit-post',
+			'welcomeGuide',
+			false
+		);
+		dispatch( 'core/block-editor' ).selectBlock( clientId );
+		dispatch( 'core/edit-post' ).openGeneralSidebar( 'edit-post/block' );
+	}, blockClientId );
+
 async function undo( page ) {
 	await page.evaluate( () =>
 		window.wp.data.dispatch( 'core/editor' ).undo()
@@ -184,16 +196,7 @@ test( 'Editor: while the parent is enabled, the child toggles show off and canno
 	await openEditor( page, post.id );
 
 	const state = await editorState( page );
-	await page.evaluate( ( clientId ) => {
-		const { dispatch } = window.wp.data;
-		dispatch( 'core/preferences' ).set(
-			'core/edit-post',
-			'welcomeGuide',
-			false
-		);
-		dispatch( 'core/block-editor' ).selectBlock( clientId );
-		dispatch( 'core/edit-post' ).openGeneralSidebar( 'edit-post/block' );
-	}, find( state, 'core/paragraph' ).clientId );
+	await openBlockSettings( page, find( state, 'core/paragraph' ).clientId );
 
 	const toggle = page
 		.locator( '.block-editor-block-inspector' )
@@ -246,7 +249,20 @@ test( 'Editor: removing a video poster is undone in one step', async ( {
 	await settle( page );
 	expect( find( await editorState( page ), 'core/video' ).poster ).toBe( '' );
 
+	// Without a poster there is no lightbox, so its options go away too.
+	await openBlockSettings( page, find( before, 'core/video' ).clientId );
+	const inspector = page.locator( '.block-editor-block-inspector' );
+	await expect(
+		inspector.getByLabel( 'Enable Lightbox on Click' )
+	).toBeDisabled();
+	await expect(
+		inspector.getByLabel( 'Close on Overlay Click' )
+	).toHaveCount( 0 );
+
 	await undo( page );
+	await expect(
+		inspector.getByLabel( 'Close on Overlay Click' )
+	).toBeVisible();
 
 	const after = await editorState( page );
 	expect( find( after, 'core/video' ).poster ).toBe( IMAGE );
@@ -395,3 +411,57 @@ test( 'Front end: the same holds for a Group inside another block, and blocks ou
 		'rb68-second',
 	] );
 } );
+
+/*
+ * Another plugin may switch the Group off between this plugin's look at it and
+ * its rendering. The Group then is no lightbox, and the rule it would have
+ * switched on must not stay on for the rest of the page.
+ *
+ * This plugin looks last, so after a change at an ordinary priority the block
+ * inside keeps its lightbox too. Only a change at that same last priority comes
+ * too late for it.
+ */
+for ( const { when, insideKeepsLightbox } of [
+	{ when: 'late', insideKeepsLightbox: true },
+	{ when: 'last', insideKeepsLightbox: false },
+] ) {
+	test( `Front end: a Group switched off by another plugin (${ when }) does not disable the blocks after it`, async ( {
+		page,
+	} ) => {
+		const post = await createPost(
+			page,
+			group(
+				{ reformboxEnabled: true, reformboxId: 'rb68-switched-off' },
+				paragraph( 'inside', {
+					reformboxEnabled: true,
+					reformboxId: 'rb68-inside',
+				} )
+			) +
+				paragraph( 'after the group', {
+					reformboxEnabled: true,
+					reformboxId: 'rb68-after',
+				} ) +
+				group(
+					{},
+					paragraph( 'inside a plain group', {
+						reformboxEnabled: true,
+						reformboxId: 'rb68-after-nested',
+					} )
+				)
+		);
+		const url = new URL( post.link );
+		url.searchParams.set( 'reformbox-e2e-disable-group', when );
+		await page.goto( url.href );
+
+		const overlayIds = await page
+			.locator( '.reformbox-overlay' )
+			.evaluateAll( ( overlays ) =>
+				overlays.map( ( overlay ) => overlay.id )
+			);
+		expect( overlayIds.sort() ).toEqual( [
+			'rb68-after',
+			'rb68-after-nested',
+			...( insideKeepsLightbox ? [ 'rb68-inside' ] : [] ),
+		] );
+	} );
+}

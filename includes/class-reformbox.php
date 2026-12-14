@@ -95,7 +95,8 @@ class ReformBox {
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_frontend_assets' ) );
 
 		// A ReformBox Group owns the lightbox for the blocks inside it.
-		add_filter( 'render_block_data', array( $this, 'follow_parent_container' ) );
+		// Last, so that it sees the attributes the block will render with.
+		add_filter( 'render_block_data', array( $this, 'follow_parent_container' ), PHP_INT_MAX );
 
 		// Container block (content displayed in lightbox).
 		add_filter( 'render_block_core/group', array( $this, 'render_container_block' ), 10, 2 );
@@ -720,6 +721,9 @@ class ReformBox {
 			return $parsed_block;
 		}
 
+		// A block that is rendered again may still carry the mark set below.
+		unset( $parsed_block['reformboxContainer'] );
+
 		$name    = isset( $parsed_block['blockName'] ) ? $parsed_block['blockName'] : '';
 		$enabled = ! empty( $parsed_block['attrs']['reformboxEnabled'] );
 
@@ -743,6 +747,7 @@ class ReformBox {
 
 		if ( 'core/group' === $name && $enabled ) {
 			++$this->container_depth;
+			$parsed_block['reformboxContainer'] = true;
 		}
 
 		return $parsed_block;
@@ -756,14 +761,19 @@ class ReformBox {
 	 * @return string
 	 */
 	public function render_container_block( $block_content, $block ) {
-		if ( empty( $block['attrs']['reformboxEnabled'] ) ) {
-			return $block_content;
+		$html = empty( $block['attrs']['reformboxEnabled'] )
+			? $block_content
+			: $this->build_container_lightbox( $block_content, $block );
+
+		/*
+		 * Pairs with follow_parent_container(), after the split mode re-render
+		 * above, which still runs inside this Group. It goes by the mark, not by
+		 * reformboxEnabled: another plugin can change that attribute in between,
+		 * and a missed step back would switch off every lightbox after this one.
+		 */
+		if ( ! empty( $block['reformboxContainer'] ) ) {
+			$this->container_depth = max( 0, $this->container_depth - 1 );
 		}
-
-		$html = $this->build_container_lightbox( $block_content, $block );
-
-		// Pairs with follow_parent_container(). After the split mode re-render above, which still runs inside this Group.
-		$this->container_depth = max( 0, $this->container_depth - 1 );
 
 		return $html;
 	}

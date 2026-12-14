@@ -563,6 +563,7 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 						) }
 
 						{ attributes.reformboxEnabled &&
+							! videoRequiresPoster &&
 							( isContainer || isSelfLightbox ) && (
 								<>
 									<ToggleControl
