@@ -154,10 +154,45 @@ for ( const { name, inner, shown } of [
 	} );
 }
 
+test( 'A Preview Group hidden by block visibility counts as nothing to preview', async ( {
+	page,
+} ) => {
+	const post = await createPost(
+		page,
+		split(
+			group(
+				{
+					reformboxSlot: 'preview',
+					metadata: { blockVisibility: false },
+				},
+				paragraph( 'hidden' )
+			) + slot( 'modal', 'secret' )
+		)
+	);
+	await page.goto( post.link );
+	const generator = await page
+		.locator( 'meta[name="generator"][content^="WordPress"]' )
+		.first()
+		.getAttribute( 'content' );
+	const [ major, minor ] = generator
+		.replace( 'WordPress ', '' )
+		.split( '.' )
+		.map( Number );
+	test.skip(
+		major < 6 || ( major === 6 && minor < 9 ),
+		`${ generator } has no block visibility`
+	);
+
+	await expect( trigger( page ) ).toHaveJSProperty( 'tagName', 'BUTTON' );
+	expect( await copiesInPage( page, 'secret' ) ).toBe( 0 );
+	expect( await copiesInPage( page, 'hidden' ) ).toBe( 0 );
+} );
+
 test( 'An empty split Group is not wrapped in itself', async ( { page } ) => {
 	const post = await createPost( page, split( '' ) );
 	await page.goto( post.link );
 
+	await expect( trigger( page ) ).toHaveCount( 1 );
 	await expect(
 		page.locator( '.entry-content .wp-block-group .wp-block-group' )
 	).toHaveCount( 0 );

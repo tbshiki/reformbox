@@ -69,7 +69,7 @@ Enable ReformBox on a Group block, then switch `Display Mode` to `Split`. Inside
 Preview content is rendered in-page, Modal content is rendered inside the lightbox overlay, and unassigned child Groups (none) are rendered in both. If modal content is still empty, ReformBox automatically falls back to Preview content.
 Slot Type controls are shown only on direct child Group blocks of the split parent.
 
-If every child Group is set to `Modal`, there is nothing to show in the page, so ReformBox shows an "Open details" button that opens the lightbox.
+If the split Group contains only child Groups set to `Modal`, there is nothing to show in the page, so ReformBox shows an "Open details" button that opens the lightbox.
 
 = Where can I change ReformBox overlay appearance? =
 
@@ -79,7 +79,7 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 == Changelog ==
 
 = 0.3.8 =
-* A split Group whose child Groups are all set to `Modal` no longer shows their content in the page. The page shows an "Open details" button that opens it in the lightbox, and the editor points out that there is nothing to preview
+* A split Group that contains only child Groups set to `Modal` no longer shows their content in the page. The page shows an "Open details" button that opens it in the lightbox, and the editor points out that there is nothing to preview
 
 = 0.3.7 =
 * Now requires WordPress 6.6 or later. The block editor panel has depended on a script that WordPress only ships from 6.6, so on 6.4 and 6.5 the ReformBox settings never appeared in the editor
