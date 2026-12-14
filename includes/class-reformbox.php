@@ -18,6 +18,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 class ReformBox {
 
 	/**
+	 * Marks around the content of a split Group while it renders. Never printed:
+	 * see mark_split_content() and render_container_block().
+	 */
+	const CONTENT_START = '<!--reformbox:content-->';
+	const CONTENT_END   = '<!--/reformbox:content-->';
+
+	/**
 	 * Singleton instance.
 	 *
 	 * @var self|null
@@ -99,6 +106,7 @@ class ReformBox {
 		add_filter( 'render_block_data', array( $this, 'follow_parent_container' ), PHP_INT_MAX );
 
 		// Container block (content displayed in lightbox).
+		add_filter( 'render_block', array( $this, 'mark_split_content' ), PHP_INT_MIN, 3 );
 		add_filter( 'render_block_core/group', array( $this, 'render_container_block' ), 10, 2 );
 
 		// Self-lightbox media block.
@@ -377,86 +385,163 @@ class ReformBox {
 	}
 
 	/**
-	 * Replace the root Group wrapper inner HTML while keeping wrapper attributes.
+	 * Mark where the content of a split Group starts and ends.
 	 *
-	 * @param string $group_html Original rendered Group block HTML.
-	 * @param string $inner_html New inner HTML.
+	 * Runs on core's own output, before other plugins' `render_block` filters.
+	 * Once they have added to the HTML, or replaced it, it no longer shows which
+	 * tag is the Group's wrapper. Comments, because core only looks at tags.
+	 *
+	 * @param string        $block_content Rendered block content.
+	 * @param array         $block         Parsed block data.
+	 * @param WP_Block|null $instance      Block instance.
 	 * @return string
 	 */
-	private function replace_group_inner_html( $group_html, $inner_html ) {
+	public function mark_split_content( $block_content, $block, $instance = null ) {
 		if (
-			preg_match(
-				'/^\s*(<([a-z][a-z0-9:-]*)\b[^>]*>).*(<\/\2>)\s*$/is',
-				$group_html,
-				$matches
-			)
+			! isset( $block['blockName'] )
+			|| 'core/group' !== $block['blockName']
+			|| empty( $block['attrs']['reformboxEnabled'] )
+			|| 'split' !== $this->get_reformbox_mode( $block['attrs'] )
+			|| ! $instance instanceof WP_Block
+			|| count( $instance->inner_content ) < 2
 		) {
-			return $matches[1] . $inner_html . $matches[3];
+			return $block_content;
 		}
 
-		// Fallback: If the wrapper cannot be safely detected, return the original HTML
-		// to avoid breaking the layout by removing necessary container tags.
-		return $group_html;
+		// The HTML before the first and after the last inner block.
+		$chunks = $instance->inner_content;
+		$before = (string) reset( $chunks );
+		$after  = (string) end( $chunks );
+		if ( ! str_starts_with( $block_content, $before ) || ! str_ends_with( $block_content, $after ) ) {
+			return $block_content;
+		}
+
+		$content_length = strlen( $block_content ) - strlen( $before ) - strlen( $after );
+
+		return $before
+			. self::CONTENT_START
+			. substr( $block_content, strlen( $before ), $content_length )
+			. self::CONTENT_END
+			. $after;
 	}
 
 	/**
-	 * Build preview/modal HTML for split Group mode.
+	 * Get what surrounds the marked content of a split Group.
 	 *
-	 * The preview is empty when there is Modal content but nothing to show in the
-	 * page: that content was meant for the dialog only.
-	 *
-	 * @param string $block_content Original rendered Group HTML.
-	 * @param array  $block         Parsed Group block.
-	 * @return array{preview:string,modal:string}
+	 * @param string $block_content Rendered Group HTML.
+	 * @return array{before:string,open:string,close:string,after:string}|null
+	 *     `before`: what others added before the wrapper.
+	 *     `open`:   from the wrapper's tag to the content.
+	 *     `close`:  closing tags for `open`.
+	 *     `after`:  everything after the content.
+	 *     Null without the marks: another plugin put something else in the Group's place.
 	 */
-	private function build_split_group_content( $block_content, $block ) {
-		$inner_blocks   = isset( $block['innerBlocks'] ) && is_array( $block['innerBlocks'] )
-			? $block['innerBlocks']
-			: array();
-		$preview_blocks = array();
-		$modal_blocks   = array();
+	private function get_split_frame( $block_content ) {
+		$start = strpos( $block_content, self::CONTENT_START );
+		$end   = strrpos( $block_content, self::CONTENT_END );
+		if ( false === $start || false === $end ) {
+			return null;
+		}
 
-		foreach ( $inner_blocks as $inner_block ) {
+		$html = substr( $block_content, 0, $start );
+		$tags = new class( $html ) extends WP_HTML_Tag_Processor {
+			/**
+			 * Where the current tag starts.
+			 *
+			 * @return int Byte offset.
+			 */
+			public function get_tag_start() {
+				$this->set_bookmark( 'tag' );
+				return $this->bookmarks['tag']->start;
+			}
+		};
+
+		// The wrapper is the last Group tag before the content. Core can add a div inside it.
+		$wrapper_start = null;
+		$open_tags     = array();
+		$open_divs     = 0;
+		while ( $tags->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag = strtolower( (string) $tags->get_tag() );
+			if ( 'div' === $tag ) {
+				$open_divs += $tags->is_tag_closer() ? -1 : 1;
+			}
+
+			if ( $tags->is_tag_closer() ) {
+				if ( end( $open_tags ) === $tag ) {
+					array_pop( $open_tags );
+				}
+			} elseif ( null === $wrapper_start || $tags->has_class( 'wp-block-group' ) ) {
+				$wrapper_start = $tags->get_tag_start();
+				$open_tags     = array( $tag );
+			} elseif ( 'div' === $tag || in_array( $tag, $open_tags, true ) ) {
+				$open_tags[] = $tag;
+			}
+		}
+
+		$wrapper_start = (int) $wrapper_start;
+		$close         = '';
+		foreach ( $open_tags as $tag ) {
+			$close = '</' . $tag . '>' . $close;
+		}
+
+		/*
+		 * In themes without a theme.json, core adds an inner container to Groups.
+		 * With something in front of the wrapper, that div can open inside the
+		 * content, which is replaced, and still close after it. Left there, the
+		 * closing tag would close an element of the page instead.
+		 */
+		$after = substr( $block_content, $end + strlen( self::CONTENT_END ) );
+		if ( preg_match( '#^(?:\s*</div>)+#i', $after, $matches ) ) {
+			for ( $extra = substr_count( strtolower( $matches[0] ), '</div>' ) - $open_divs; $extra > 0; --$extra ) {
+				$after = preg_replace( '#^\s*</div>#i', '', $after );
+			}
+		}
+
+		return array(
+			'before' => substr( $html, 0, $wrapper_start ),
+			'open'   => substr( $html, $wrapper_start ),
+			'close'  => $close,
+			'after'  => $after,
+		);
+	}
+
+	/**
+	 * Render the Preview and Modal content of a split Group.
+	 *
+	 * @param array $block Parsed Group block.
+	 * @return array{preview:string,modal:string} Empty strings where there is no output.
+	 */
+	private function render_split_slots( $block ) {
+		$slots = array(
+			'preview' => array(),
+			'modal'   => array(),
+		);
+
+		foreach ( $block['innerBlocks'] as $inner_block ) {
 			if ( ! is_array( $inner_block ) ) {
 				continue;
 			}
 
+			// Blocks other than Groups are treated as preview.
 			$is_group = isset( $inner_block['blockName'] ) && 'core/group' === $inner_block['blockName'];
-			if ( $is_group ) {
-				$slot = $this->get_reformbox_slot( $inner_block['attrs'] ?? array() );
-				if ( 'modal' === $slot ) {
-					$modal_blocks[] = $inner_block;
-					continue;
-				}
+			$slot     = $is_group ? $this->get_reformbox_slot( $inner_block['attrs'] ?? array() ) : 'preview';
 
-				if ( 'none' === $slot ) {
-					$preview_blocks[] = $inner_block;
-					$modal_blocks[]   = $inner_block;
-					continue;
-				}
+			if ( 'modal' !== $slot ) {
+				$slots['preview'][] = $inner_block;
 			}
-
-			// Non-group blocks and preview slot groups are treated as preview.
-			$preview_blocks[] = $inner_block;
+			if ( 'preview' !== $slot ) {
+				$slots['modal'][] = $inner_block;
+			}
 		}
 
-		$preview_inner = $this->render_blocks_html( $preview_blocks );
-		$modal_inner   = $this->render_blocks_html( $modal_blocks );
-
-		$has_preview = ! $this->is_empty_output( $preview_inner );
-		$has_modal   = ! $this->is_empty_output( $modal_inner );
-
-		if ( ! $has_preview && ! $has_modal ) {
-			return array(
-				'preview' => $block_content,
-				'modal'   => $block_content,
-			);
+		$html = array_map( array( $this, 'render_blocks_html' ), $slots );
+		foreach ( $html as $slot => $slot_html ) {
+			if ( $this->is_empty_output( $slot_html ) ) {
+				$html[ $slot ] = '';
+			}
 		}
 
-		return array(
-			'preview' => $has_preview ? $this->replace_group_inner_html( $block_content, $preview_inner ) : '',
-			'modal'   => $this->replace_group_inner_html( $block_content, $has_modal ? $modal_inner : $preview_inner ),
-		);
+		return $html;
 	}
 
 	/**
@@ -536,26 +621,22 @@ class ReformBox {
 	}
 
 	/**
-	 * Build the trigger for a split Group with nothing to preview: a button in the
-	 * Group's own wrapper.
+	 * Build the trigger for a split Group with nothing to preview: a button to go
+	 * into the Group's own wrapper.
 	 *
 	 * The button is the trigger, not the wrapper, so that no button ends up inside
 	 * another one. `wp-element-button` is core's class for the theme's button style.
 	 *
-	 * @param string $block_content Original rendered Group HTML.
-	 * @param string $id            Target lightbox ID.
-	 * @return string Trigger HTML.
+	 * @param string $id Target lightbox ID.
+	 * @return string Button HTML.
 	 */
-	private function build_details_trigger( $block_content, $id ) {
+	private function build_details_button( $id ) {
 		$button = sprintf(
 			'<button type="button" class="reformbox-details-trigger wp-element-button">%s</button>',
 			esc_html__( 'Open details', 'reformbox' )
 		);
-		$button = '<div>' . $this->add_trigger_attribute( $button, $id ) . '</div>';
-		$html   = $this->replace_group_inner_html( $block_content, $button );
 
-		// Without a wrapper to fill, the original comes back, Modal content included.
-		return $html === $block_content ? $button : $html;
+		return '<div>' . $this->add_trigger_attribute( $button, $id ) . '</div>';
 	}
 
 	/**
@@ -816,11 +897,14 @@ class ReformBox {
 			$this->open_container = null;
 		}
 
-		return $html;
+		return str_replace( array( self::CONTENT_START, self::CONTENT_END ), '', $html );
 	}
 
 	/**
 	 * Build the trigger and overlay for an enabled Group.
+	 *
+	 * In split mode, what other plugins added around the Group stays in the page
+	 * only: the dialog gets a copy of the wrapper with the Modal content.
 	 *
 	 * @param string $block_content Rendered block content.
 	 * @param array  $block         Parsed block data.
@@ -831,6 +915,13 @@ class ReformBox {
 			return $block_content;
 		}
 
+		$is_split = 'split' === $this->get_reformbox_mode( $block['attrs'] ) && ! empty( $block['innerBlocks'] );
+		$frame    = $is_split ? $this->get_split_frame( $block_content ) : null;
+		if ( $is_split && null === $frame ) {
+			// Replaced by another plugin, for example with a notice for members only.
+			return $block_content;
+		}
+
 		$id = $this->get_reformbox_id( $block['attrs'] );
 		if ( '' === $id ) {
 			return $block_content;
@@ -838,22 +929,23 @@ class ReformBox {
 
 		$this->enqueue_frontend();
 
-		$mode           = $this->get_reformbox_mode( $block['attrs'] );
-		$trigger_source = $block_content;
-		$overlay_source = $block_content;
+		$slots   = $is_split ? $this->render_split_slots( $block ) : array();
+		$preview = $slots['preview'] ?? '';
+		$modal   = $slots['modal'] ?? '';
 
-		if ( 'split' === $mode ) {
-			$split_content  = $this->build_split_group_content( $block_content, $block );
-			$trigger_source = $split_content['preview'];
-			$overlay_source = $split_content['modal'];
+		if ( '' === $preview && '' === $modal ) {
+			$trigger_content = $this->add_trigger_attribute( $block_content, $id );
+			$dialog_content  = $block_content;
+		} else {
+			// Nothing to preview: that content was meant for the dialog only.
+			$trigger_content = '' === $preview
+				? $frame['open'] . $this->build_details_button( $id ) . $frame['after']
+				: $this->add_trigger_attribute( $frame['open'] . $preview . $frame['after'], $id );
+			$trigger_content = $frame['before'] . $trigger_content;
+			$dialog_content  = $frame['open'] . ( '' === $modal ? $preview : $modal ) . $frame['close'];
 		}
 
-		$trigger_content = '' === $trigger_source
-			? $this->build_details_trigger( $block_content, $id )
-			: $this->add_trigger_attribute( $trigger_source, $id );
-		$overlay_content = $this->get_lightbox_overlay( $overlay_source, $id, $block['attrs'] );
-
-		return $trigger_content . $overlay_content;
+		return $trigger_content . $this->get_lightbox_overlay( $dialog_content, $id, $block['attrs'] );
 	}
 
 	/**

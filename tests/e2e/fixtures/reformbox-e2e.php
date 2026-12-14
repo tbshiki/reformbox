@@ -42,6 +42,10 @@
  *                                     priority than the default.
  * - reformbox-e2e-disable-group=last  The same at the last possible priority,
  *                                     registered after every plugin's filters.
+ * - reformbox-e2e-around=<case>       Change the HTML of every enabled Group, as
+ *                                     another plugin can: add something before or
+ *                                     after it, wrap it, or replace it. See
+ *                                     $reformbox_e2e_around for the cases.
  *
  * @package ReformBox
  */
@@ -98,6 +102,47 @@ if ( isset( $_GET['reformbox-e2e-disable-group'] ) ) {
 				$reformbox_e2e_priority
 			);
 		}
+	);
+}
+
+$reformbox_e2e_around = array(
+	'comment' => static function ( $html ) {
+		return '<!-- added -->' . $html;
+	},
+	'style'   => static function ( $html ) {
+		return '<style>.added{}</style>' . $html;
+	},
+	'script'  => static function ( $html ) {
+		return $html . '<script>window.added = ( window.added || 0 ) + 1;</script>';
+	},
+	'before'  => static function ( $html ) {
+		return '<div class="added">added</div>' . $html;
+	},
+	'after'   => static function ( $html ) {
+		return $html . '<div class="added">added</div>';
+	},
+	'wrapper' => static function ( $html ) {
+		return '<div class="added">' . $html . '</div>';
+	},
+	// Nothing between the two tags, not even the line break core leaves there.
+	'trimmed' => static function ( $html ) {
+		return '<div class="added">added</div>' . trim( $html );
+	},
+	'notice'  => static function () {
+		return '<p class="added">Members only</p>';
+	},
+);
+if ( isset( $_GET['reformbox-e2e-around'] ) && is_string( $_GET['reformbox-e2e-around'] ) && isset( $reformbox_e2e_around[ $_GET['reformbox-e2e-around'] ] ) ) {
+	$reformbox_e2e_change = $reformbox_e2e_around[ $_GET['reformbox-e2e-around'] ];
+	add_filter(
+		'render_block',
+		static function ( $block_content, $block ) use ( $reformbox_e2e_change ) {
+			return 'core/group' === $block['blockName'] && ! empty( $block['attrs']['reformboxEnabled'] )
+				? $reformbox_e2e_change( $block_content )
+				: $block_content;
+		},
+		10,
+		2
 	);
 }
 
