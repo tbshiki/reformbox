@@ -67,11 +67,11 @@ class ReformBox {
 	private $core_overlay_css_enqueued = false;
 
 	/**
-	 * How many ReformBox Groups are being rendered around the current block.
+	 * Content of the enabled Group being rendered, or null outside of one.
 	 *
-	 * @var int
+	 * @var array|null
 	 */
-	private $container_depth = 0;
+	private $open_container = null;
 
 	/**
 	 * Initialize the singleton instance.
@@ -95,7 +95,8 @@ class ReformBox {
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_frontend_assets' ) );
 
 		// A ReformBox Group owns the lightbox for the blocks inside it.
-		add_filter( 'render_block_data', array( $this, 'follow_parent_container' ) );
+		// Last, so that it sees the attributes the block will render with.
+		add_filter( 'render_block_data', array( $this, 'follow_parent_container' ), PHP_INT_MAX );
 
 		// Container block (content displayed in lightbox).
 		add_filter( 'render_block_core/group', array( $this, 'render_container_block' ), 10, 2 );
@@ -723,7 +724,7 @@ class ReformBox {
 		$name    = isset( $parsed_block['blockName'] ) ? $parsed_block['blockName'] : '';
 		$enabled = ! empty( $parsed_block['attrs']['reformboxEnabled'] );
 
-		if ( $this->container_depth > 0 ) {
+		if ( null !== $this->open_container ) {
 			if ( $enabled ) {
 				$parsed_block['attrs']['reformboxEnabled'] = false;
 			}
@@ -742,10 +743,26 @@ class ReformBox {
 		}
 
 		if ( 'core/group' === $name && $enabled ) {
-			++$this->container_depth;
+			$this->open_container = $this->get_container_content( $parsed_block );
 		}
 
 		return $parsed_block;
+	}
+
+	/**
+	 * What identifies a Group from the start to the end of its rendering.
+	 *
+	 * Not its attributes, which other plugins can still change in between, and not
+	 * a mark on the block: core names CSS classes after a hash of the whole block.
+	 *
+	 * @param array $block Parsed block data.
+	 * @return array
+	 */
+	private function get_container_content( $block ) {
+		return array(
+			isset( $block['innerBlocks'] ) ? $block['innerBlocks'] : array(),
+			isset( $block['innerHTML'] ) ? $block['innerHTML'] : '',
+		);
 	}
 
 	/**
@@ -756,14 +773,19 @@ class ReformBox {
 	 * @return string
 	 */
 	public function render_container_block( $block_content, $block ) {
-		if ( empty( $block['attrs']['reformboxEnabled'] ) ) {
-			return $block_content;
+		$html = empty( $block['attrs']['reformboxEnabled'] )
+			? $block_content
+			: $this->build_container_lightbox( $block_content, $block );
+
+		/*
+		 * Pairs with follow_parent_container(), after the split mode re-render
+		 * above, which still runs inside this Group. Not only for a Group that is
+		 * still enabled: another plugin can switch it off in between, and leaving
+		 * it open would switch off every lightbox after this one.
+		 */
+		if ( null !== $this->open_container && $this->get_container_content( $block ) === $this->open_container ) {
+			$this->open_container = null;
 		}
-
-		$html = $this->build_container_lightbox( $block_content, $block );
-
-		// Pairs with follow_parent_container(). After the split mode re-render above, which still runs inside this Group.
-		$this->container_depth = max( 0, $this->container_depth - 1 );
 
 		return $html;
 	}

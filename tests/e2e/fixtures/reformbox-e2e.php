@@ -36,6 +36,12 @@
  *                                     or another plugin can. Enabled videos
  *                                     also get a poster attribute, so the
  *                                     poster check alone does not stop them.
+ * - reformbox-e2e-disable-group=late  Switch ReformBox off on every Group just
+ *                                     before it renders, as another plugin can
+ *                                     through render_block_data at a later
+ *                                     priority than the default.
+ * - reformbox-e2e-disable-group=last  The same at the last possible priority,
+ *                                     registered after every plugin's filters.
  *
  * @package ReformBox
  */
@@ -72,6 +78,26 @@ if ( isset( $_GET['reformbox-e2e-empty'] ) ) {
 		},
 		10,
 		2
+	);
+}
+
+if ( isset( $_GET['reformbox-e2e-disable-group'] ) ) {
+	$reformbox_e2e_priority = 'last' === $_GET['reformbox-e2e-disable-group'] ? PHP_INT_MAX : 20;
+	// Must-use plugins load first; wait, so that this comes after filters of the same priority.
+	add_action(
+		'wp_loaded',
+		static function () use ( $reformbox_e2e_priority ) {
+			add_filter(
+				'render_block_data',
+				static function ( $parsed_block ) {
+					if ( 'core/group' === $parsed_block['blockName'] ) {
+						$parsed_block['attrs']['reformboxEnabled'] = false;
+					}
+					return $parsed_block;
+				},
+				$reformbox_e2e_priority
+			);
+		}
 	);
 }
 

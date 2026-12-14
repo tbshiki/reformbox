@@ -4,7 +4,7 @@ Tags: lightbox, modal, gutenberg, blocks, popup
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.6
+Stable tag: 0.3.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -83,6 +83,7 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * A block that renders nothing (hidden with block visibility, or emptied by another plugin) no longer leaves an empty dialog on the page or loads the lightbox CSS and JS
 * Blocks inside a ReformBox Group now keep their own lightbox settings; the Group simply takes over while it is enabled, and the settings apply again once it is disabled. The editor used to switch them off for good
 * Undo now works after enabling ReformBox on a Group that contains lightbox blocks, after removing a video's poster image, and after duplicating a lightbox block. Opening a post no longer marks it as changed
+* Turning on ReformBox for three or more selected blocks, or duplicating three or more lightbox blocks at once, no longer makes one of them show an error in the editor. Each block now gets its own ID
 * On the front end, a lightbox block inside a ReformBox Group no longer gets a second, nested lightbox when the post was written by hand or saved by an older version
 * Removed the outdated translation template (.pot) from the plugin. Translations are delivered by WordPress.org language packs, as before
 

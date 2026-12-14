@@ -90,6 +90,18 @@ const editorState = ( page ) =>
 const find = ( state, name ) =>
 	state.blocks.find( ( block ) => block.name === name );
 
+const openBlockSettings = ( page, blockClientId ) =>
+	page.evaluate( ( clientId ) => {
+		const { dispatch } = window.wp.data;
+		dispatch( 'core/preferences' ).set(
+			'core/edit-post',
+			'welcomeGuide',
+			false
+		);
+		dispatch( 'core/block-editor' ).selectBlock( clientId );
+		dispatch( 'core/edit-post' ).openGeneralSidebar( 'edit-post/block' );
+	}, blockClientId );
+
 async function undo( page ) {
 	await page.evaluate( () =>
 		window.wp.data.dispatch( 'core/editor' ).undo()
@@ -184,16 +196,7 @@ test( 'Editor: while the parent is enabled, the child toggles show off and canno
 	await openEditor( page, post.id );
 
 	const state = await editorState( page );
-	await page.evaluate( ( clientId ) => {
-		const { dispatch } = window.wp.data;
-		dispatch( 'core/preferences' ).set(
-			'core/edit-post',
-			'welcomeGuide',
-			false
-		);
-		dispatch( 'core/block-editor' ).selectBlock( clientId );
-		dispatch( 'core/edit-post' ).openGeneralSidebar( 'edit-post/block' );
-	}, find( state, 'core/paragraph' ).clientId );
+	await openBlockSettings( page, find( state, 'core/paragraph' ).clientId );
 
 	const toggle = page
 		.locator( '.block-editor-block-inspector' )
@@ -246,11 +249,28 @@ test( 'Editor: removing a video poster is undone in one step', async ( {
 	await settle( page );
 	expect( find( await editorState( page ), 'core/video' ).poster ).toBe( '' );
 
+	// Without a poster there is no lightbox, so its options go away too.
+	await openBlockSettings( page, find( before, 'core/video' ).clientId );
+	const inspector = page.locator( '.block-editor-block-inspector' );
+	await expect(
+		inspector.getByLabel( 'Enable Lightbox on Click' )
+	).toBeDisabled();
+	await expect(
+		inspector.getByLabel( 'Close on Overlay Click' )
+	).toHaveCount( 0 );
+
 	await undo( page );
 
 	const after = await editorState( page );
 	expect( find( after, 'core/video' ).poster ).toBe( IMAGE );
 	expect( find( after, 'core/video' ).enabled ).toBe( true );
+
+	// WordPress 6.6 recreates the blocks when undo gets back to the saved
+	// state: the client id is a new one and nothing is selected.
+	await openBlockSettings( page, find( after, 'core/video' ).clientId );
+	await expect(
+		inspector.getByLabel( 'Close on Overlay Click' )
+	).toBeVisible();
 } );
 
 test( 'Editor: a duplicated block gets its own ID, and one undo removes the duplicate', async ( {
@@ -284,6 +304,150 @@ test( 'Editor: a duplicated block gets its own ID, and one undo removes the dupl
 	const after = await editorState( page );
 	expect( after.blocks ).toHaveLength( 1 );
 	expect( after.blocks[ 0 ].id ).toBe( 'rb68-dup' );
+} );
+
+/*
+ * While several blocks are selected, core's setAttributes() writes to all of
+ * them. An ID written that way lands on every selected block, so from three
+ * blocks on they kept replacing each other's ID until React gave up and one of
+ * them showed an error instead of its content.
+ */
+const selectBlocks = ( page, clientIds ) =>
+	page.evaluate( ( ids ) => {
+		window.wp.data
+			.dispatch( 'core/block-editor' )
+			.multiSelect( ids[ 0 ], ids[ ids.length - 1 ] );
+	}, clientIds );
+
+const crashedBlocks = ( page ) =>
+	page.evaluate( () => {
+		const canvas = document.querySelector( 'iframe[name="editor-canvas"]' );
+		return [ document, canvas?.contentDocument ]
+			.filter( Boolean )
+			.reduce(
+				( count, root ) =>
+					count +
+					root.querySelectorAll(
+						'.block-editor-block-list__block-crash-warning'
+					).length,
+				0
+			);
+	} );
+
+const topLevel = ( state, name ) =>
+	state.blocks.filter( ( block ) => block.name === name );
+
+for ( const { name, label, block } of [
+	{
+		name: 'core/paragraph',
+		label: 'Enable Lightbox on Click',
+		block: ( text, attrs ) => paragraph( text, attrs ),
+	},
+	{
+		name: 'core/group',
+		label: 'Enable as Lightbox Container',
+		block: ( text, attrs ) => group( attrs, paragraph( text ) ),
+	},
+] ) {
+	test( `Editor: enabling three selected blocks gives each its own ID (${ name })`, async ( {
+		page,
+	} ) => {
+		const post = await createPost(
+			page,
+			block( 'one' ) +
+				block( 'two', { reformboxId: 'rb78-kept' } ) +
+				block( 'three' )
+		);
+		await openEditor( page, post.id );
+
+		const before = topLevel( await editorState( page ), name );
+		expect( before.map( ( { enabled } ) => enabled ) ).toEqual( [
+			false,
+			false,
+			false,
+		] );
+
+		await openBlockSettings( page, before[ 0 ].clientId );
+		await selectBlocks(
+			page,
+			before.map( ( { clientId } ) => clientId )
+		);
+		const inspector = page.locator( '.block-editor-block-inspector' );
+		// The panel starts closed for a block without a lightbox.
+		await inspector
+			.getByRole( 'button', { name: 'ReformBox', exact: true } )
+			.click();
+		await inspector.getByLabel( label ).click();
+		await settle( page );
+
+		expect( await crashedBlocks( page ) ).toBe( 0 );
+		const enabled = topLevel( await editorState( page ), name );
+		expect( enabled.map( ( item ) => item.enabled ) ).toEqual( [
+			true,
+			true,
+			true,
+		] );
+		const ids = enabled.map( ( { id } ) => id );
+		expect( ids ).not.toContain( '' );
+		expect( new Set( ids ).size ).toBe( 3 );
+		// An ID that a block already had may be in use elsewhere.
+		expect( ids[ 1 ] ).toBe( 'rb78-kept' );
+
+		await undo( page );
+
+		const after = topLevel( await editorState( page ), name );
+		expect( after.map( ( item ) => item.enabled ) ).toEqual( [
+			false,
+			false,
+			false,
+		] );
+		expect( after.map( ( { id } ) => id ) ).toEqual( [
+			'',
+			'rb78-kept',
+			'',
+		] );
+	} );
+}
+
+test( 'Editor: duplicating three enabled blocks at once gives each copy its own ID', async ( {
+	page,
+} ) => {
+	const originals = [ 'rb78-a', 'rb78-b', 'rb78-c' ];
+	const post = await createPost(
+		page,
+		originals
+			.map( ( reformboxId ) =>
+				paragraph( reformboxId, {
+					reformboxEnabled: true,
+					reformboxId,
+				} )
+			)
+			.join( '' )
+	);
+	await openEditor( page, post.id );
+
+	// Core selects the copies, so their IDs are written while three are selected.
+	const before = await editorState( page );
+	await page.evaluate(
+		( clientIds ) => {
+			window.wp.data
+				.dispatch( 'core/block-editor' )
+				.duplicateBlocks( clientIds );
+		},
+		before.blocks.map( ( { clientId } ) => clientId )
+	);
+	await settle( page );
+
+	expect( await crashedBlocks( page ) ).toBe( 0 );
+	const ids = ( await editorState( page ) ).blocks.map( ( { id } ) => id );
+	expect( ids ).toHaveLength( 6 );
+	expect( ids.slice( 0, 3 ) ).toEqual( originals );
+	expect( new Set( ids ).size ).toBe( 6 );
+
+	await undo( page );
+
+	const after = await editorState( page );
+	expect( after.blocks.map( ( { id } ) => id ) ).toEqual( originals );
 } );
 
 for ( const mode of [ 'same', 'split' ] ) {
@@ -393,5 +557,121 @@ test( 'Front end: the same holds for a Group inside another block, and blocks ou
 		'rb68-in-column',
 		'rb68-last',
 		'rb68-second',
+	] );
+} );
+
+/*
+ * Another plugin may switch the Group off between this plugin's look at it and
+ * its rendering. The Group then is no lightbox, and the rule it would have
+ * switched on must not stay on for the rest of the page.
+ *
+ * This plugin looks last, so after a change at an ordinary priority the block
+ * inside keeps its lightbox too. Only a change at that same last priority comes
+ * too late for it.
+ */
+for ( const { when, insideKeepsLightbox } of [
+	{ when: 'late', insideKeepsLightbox: true },
+	{ when: 'last', insideKeepsLightbox: false },
+] ) {
+	test( `Front end: a Group switched off by another plugin (${ when }) does not disable the blocks after it`, async ( {
+		page,
+	} ) => {
+		const post = await createPost(
+			page,
+			group(
+				{ reformboxEnabled: true, reformboxId: 'rb68-switched-off' },
+				paragraph( 'inside', {
+					reformboxEnabled: true,
+					reformboxId: 'rb68-inside',
+				} )
+			) +
+				paragraph( 'after the group', {
+					reformboxEnabled: true,
+					reformboxId: 'rb68-after',
+				} ) +
+				group(
+					{},
+					paragraph( 'inside a plain group', {
+						reformboxEnabled: true,
+						reformboxId: 'rb68-after-nested',
+					} )
+				)
+		);
+		const url = new URL( post.link );
+		url.searchParams.set( 'reformbox-e2e-disable-group', when );
+		await page.goto( url.href );
+
+		const overlayIds = await page
+			.locator( '.reformbox-overlay' )
+			.evaluateAll( ( overlays ) =>
+				overlays.map( ( overlay ) => overlay.id )
+			);
+		expect( overlayIds.sort() ).toEqual( [
+			'rb68-after',
+			'rb68-after-nested',
+			...( insideKeepsLightbox ? [ 'rb68-inside' ] : [] ),
+		] );
+	} );
+}
+
+/*
+ * Core names the CSS class for a Group's own presets (the `settings`
+ * attribute) after a hash of the whole parsed block: once for the CSS, before
+ * the block renders, and once for the markup, after it. A block changed in
+ * between gets a class that no CSS rule has, and the presets are lost.
+ */
+test( 'Front end: an enabled Group keeps the class that its own presets are printed for', async ( {
+	page,
+} ) => {
+	const withPalette = ( text, attrs = {} ) =>
+		group(
+			{
+				...attrs,
+				settings: {
+					color: {
+						palette: {
+							custom: [
+								{
+									slug: 'rb-test',
+									name: 'Test',
+									color: '#123456',
+								},
+							],
+						},
+					},
+				},
+			},
+			paragraph( text )
+		);
+	const post = await createPost(
+		page,
+		withPalette( 'plain palette' ) +
+			withPalette( 'lightbox palette', {
+				reformboxEnabled: true,
+				reformboxId: 'rb68-palette',
+			} )
+	);
+	await page.goto( post.link );
+
+	// For every copy of the text: does a style rule name its Group's class?
+	const groupsWithPresets = ( text ) =>
+		page.getByText( text, { exact: true } ).evaluateAll( ( paragraphs ) => {
+			const css = [ ...document.querySelectorAll( 'style' ) ]
+				.map( ( style ) => style.textContent )
+				.join( '\n' );
+			return paragraphs.map( ( element ) => {
+				const name = [
+					...element.closest( '.wp-block-group' ).classList,
+				].find( ( token ) => token.startsWith( 'wp-settings-' ) );
+				return !! name && css.includes( `.${ name }` );
+			} );
+		} );
+
+	// Control: a plain Group.
+	expect( await groupsWithPresets( 'plain palette' ) ).toEqual( [ true ] );
+	// In the page and in the dialog.
+	expect( await groupsWithPresets( 'lightbox palette' ) ).toEqual( [
+		true,
+		true,
 	] );
 } );
