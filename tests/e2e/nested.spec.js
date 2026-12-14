@@ -260,13 +260,17 @@ test( 'Editor: removing a video poster is undone in one step', async ( {
 	).toHaveCount( 0 );
 
 	await undo( page );
-	await expect(
-		inspector.getByLabel( 'Close on Overlay Click' )
-	).toBeVisible();
 
 	const after = await editorState( page );
 	expect( find( after, 'core/video' ).poster ).toBe( IMAGE );
 	expect( find( after, 'core/video' ).enabled ).toBe( true );
+
+	// WordPress 6.6 recreates the blocks when undo gets back to the saved
+	// state: the client id is a new one and nothing is selected.
+	await openBlockSettings( page, find( after, 'core/video' ).clientId );
+	await expect(
+		inspector.getByLabel( 'Close on Overlay Click' )
+	).toBeVisible();
 } );
 
 test( 'Editor: a duplicated block gets its own ID, and one undo removes the duplicate', async ( {
