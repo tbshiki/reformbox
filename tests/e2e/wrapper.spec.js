@@ -151,24 +151,26 @@ for ( const { around, added } of [
 }
 
 // For example, a membership plugin that hides the block from some visitors.
-for ( const { name, inner } of [
-	{ name: 'Preview and Modal', inner: preview + modal },
-	{ name: 'Modal only', inner: modal },
-] ) {
-	test( `A Group that another plugin replaced stays replaced (${ name })`, async ( {
-		page,
-	} ) => {
-		const post = await createPost( page, split( inner ) );
-		const html = await open( page, post, {
-			'reformbox-e2e-around': 'notice',
-		} );
+for ( const around of [ 'notice', 'notice-data' ] ) {
+	for ( const { name, inner } of [
+		{ name: 'Preview and Modal', inner: preview + modal },
+		{ name: 'Modal only', inner: modal },
+	] ) {
+		test( `A Group that another plugin replaced stays replaced (${ around }, ${ name })`, async ( {
+			page,
+		} ) => {
+			const post = await createPost( page, split( inner ) );
+			const html = await open( page, post, {
+				'reformbox-e2e-around': around,
+			} );
 
-		expect( count( html, '<p class="added">Members only</p>' ) ).toBe( 1 );
-		expect( html ).not.toContain( '>shown<' );
-		expect( html ).not.toContain( '>secret<' );
-		await expect( overlay( page ) ).toHaveCount( 0 );
-		await expect( trigger( page ) ).toHaveCount( 0 );
-	} );
+			expect( count( html, '>Members only<' ) ).toBe( 1 );
+			expect( html ).not.toContain( '>shown<' );
+			expect( html ).not.toContain( '>secret<' );
+			await expect( overlay( page ) ).toHaveCount( 0 );
+			await expect( trigger( page ) ).toHaveCount( 0 );
+		} );
+	}
 }
 
 // Core adds an inner container to Groups in themes without a theme.json.

@@ -81,13 +81,6 @@ class ReformBox {
 	private $open_container = null;
 
 	/**
-	 * Content taken out of the split Group being rendered.
-	 *
-	 * @var string
-	 */
-	private $split_content = '';
-
-	/**
 	 * Initialize the singleton instance.
 	 */
 	public static function init() {
@@ -114,7 +107,6 @@ class ReformBox {
 
 		// Container block (content displayed in lightbox).
 		add_filter( 'render_block', array( $this, 'mark_split_content' ), PHP_INT_MIN, 3 );
-		add_filter( 'render_block_core/group', array( $this, 'remove_split_content' ), 9 );
 		add_filter( 'render_block_core/group', array( $this, 'render_container_block' ), 10, 2 );
 
 		// Self-lightbox media block.
@@ -399,6 +391,9 @@ class ReformBox {
 	 * Once they have added to the HTML, or replaced it, it no longer shows which
 	 * tag is the Group's wrapper. Comments, because core only looks at tags.
 	 *
+	 * Output that is not the inner blocks in the Group's own markup gets no marks,
+	 * and so no lightbox: it may be there to hide them.
+	 *
 	 * @param string        $block_content Rendered block content.
 	 * @param array         $block         Parsed block data.
 	 * @param WP_Block|null $instance      Block instance.
@@ -411,63 +406,42 @@ class ReformBox {
 			|| empty( $block['attrs']['reformboxEnabled'] )
 			|| empty( $block['innerBlocks'] )
 			|| 'split' !== $this->get_reformbox_mode( $block['attrs'] )
+			|| ! $instance instanceof WP_Block
 		) {
 			return $block_content;
 		}
 
-		// The HTML before the first and after the last inner block.
-		$chunks = $instance instanceof WP_Block ? $instance->inner_content : array();
+		// The Group's own HTML, with a null in the place of each inner block.
+		$chunks = $instance->inner_content;
 		$open   = (string) reset( $chunks );
 		$close  = (string) end( $chunks );
 		if (
 			'' === $open
 			|| '' === $close
+			|| count( array_keys( $chunks, null, true ) ) < count( $block['innerBlocks'] )
 			|| ! str_starts_with( $block_content, $open )
 			|| ! str_ends_with( $block_content, $close )
 		) {
-			// Not core's own output, for example with a render callback for Groups.
-			if ( ! preg_match( '#^(\s*<([a-z][a-z0-9:-]*)\b[^>]*\bwp-block-group\b[^>]*>).*(</\2>\s*)$#is', $block_content, $matches ) ) {
-				return $block_content;
-			}
-			$open  = $matches[1];
-			$close = $matches[3];
-		}
-
-		return $open
-			. self::CONTENT_START
-			. substr( $block_content, strlen( $open ), strlen( $block_content ) - strlen( $open ) - strlen( $close ) )
-			. self::CONTENT_END
-			. $close;
-	}
-
-	/**
-	 * Take the marked content out of a split Group.
-	 *
-	 * Its slots are rendered again later. Until then, core's filter for themes
-	 * without a theme.json could take a child Group for this one, and put the
-	 * start of its inner container inside the content and the end outside.
-	 *
-	 * @param string $block_content Rendered Group HTML.
-	 * @return string
-	 */
-	public function remove_split_content( $block_content ) {
-		$start = strpos( $block_content, self::CONTENT_START );
-		$end   = strrpos( $block_content, self::CONTENT_END );
-		if ( false === $start || false === $end || $end < $start ) {
 			return $block_content;
 		}
 
-		$start += strlen( self::CONTENT_START );
+		/*
+		 * In themes without a theme.json, core puts a container into the Group. It
+		 * looks for a Group tag at the start of a line and a closing tag at the end
+		 * of one, and can take a child's for the wrapper's when something stands in
+		 * front of the wrapper. So no tag in the content starts or ends a line. It
+		 * is only there for other plugins to see: the slots are rendered again.
+		 */
+		$content = substr( $block_content, strlen( $open ), -strlen( $close ) );
+		$content = preg_replace( '/(?<=>)\s+|\s+(?=<)/', ' ', $content ) ?? $content;
 
-		$this->split_content = substr( $block_content, $start, $end - $start );
-
-		return substr( $block_content, 0, $start ) . substr( $block_content, $end );
+		return $open . self::CONTENT_START . $content . self::CONTENT_END . $close;
 	}
 
 	/**
 	 * Get what surrounds the content of a split Group.
 	 *
-	 * @param string $block_content Group HTML from remove_split_content().
+	 * @param string $block_content Rendered Group HTML.
 	 * @return array{before:string,open:string,after:string,dialog_open:string,dialog_close:string}|null
 	 *     For the page, with all that other plugins added: `before` the wrapper,
 	 *     `open` from the wrapper to the content, `after` the content.
@@ -475,12 +449,14 @@ class ReformBox {
 	 *     Null without the marks: another plugin put something else in the Group's place.
 	 */
 	private function get_split_frame( $block_content ) {
-		$parts = explode( self::CONTENT_START . self::CONTENT_END, $block_content, 2 );
-		if ( 2 !== count( $parts ) ) {
+		$start = strpos( $block_content, self::CONTENT_START );
+		$end   = strrpos( $block_content, self::CONTENT_END );
+		if ( false === $start || false === $end ) {
 			return null;
 		}
 
-		$tags = new class( $parts[0] ) extends WP_HTML_Tag_Processor {
+		$html = substr( $block_content, 0, $start );
+		$tags = new class( $html ) extends WP_HTML_Tag_Processor {
 			/**
 			 * Where the current tag is in the HTML.
 			 *
@@ -508,14 +484,14 @@ class ReformBox {
 				$dialog_open   = '';
 				$dialog_close  = '';
 			}
-			$dialog_open .= substr( $parts[0], $span->start, $span->length );
+			$dialog_open .= substr( $html, $span->start, $span->length );
 			$dialog_close = '</' . strtolower( (string) $tags->get_tag() ) . '>' . $dialog_close;
 		}
 
 		return array(
-			'before'       => substr( $parts[0], 0, $wrapper_start ),
-			'open'         => substr( $parts[0], $wrapper_start ),
-			'after'        => $parts[1],
+			'before'       => substr( $html, 0, $wrapper_start ),
+			'open'         => substr( $html, $wrapper_start ),
+			'after'        => substr( $block_content, $end + strlen( self::CONTENT_END ) ),
 			'dialog_open'  => $dialog_open,
 			'dialog_close' => $dialog_close,
 		);
@@ -950,8 +926,6 @@ class ReformBox {
 		$modal   = $slots['modal'] ?? '';
 
 		if ( '' === $preview && '' === $modal ) {
-			// Same content in both, as rendered by core.
-			$block_content   = str_replace( self::CONTENT_START . self::CONTENT_END, $this->split_content, $block_content );
 			$trigger_content = $this->add_trigger_attribute( $block_content, $id );
 			$dialog_content  = $block_content;
 		} else {

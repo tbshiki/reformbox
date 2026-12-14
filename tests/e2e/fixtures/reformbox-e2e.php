@@ -45,7 +45,11 @@
  * - reformbox-e2e-around=<case>       Change the HTML of every enabled Group, as
  *                                     another plugin can: add something before or
  *                                     after it, wrap it, or replace it. See
- *                                     $reformbox_e2e_around for the cases.
+ *                                     $reformbox_e2e_around for the cases. Also
+ *                                     hides Groups without any text, so a Group
+ *                                     must not look empty on the way.
+ * - reformbox-e2e-around=notice-data  Replace it before it renders, through
+ *                                     render_block_data.
  *
  * @package ReformBox
  */
@@ -151,6 +155,24 @@ if ( isset( $_GET['reformbox-e2e-around'] ) && is_string( $_GET['reformbox-e2e-a
 		},
 		10,
 		2
+	);
+	// Must-use plugins load first, so this comes before ReformBox's filter of the same priority.
+	add_filter(
+		'render_block_core/group',
+		static function ( $block_content ) {
+			return '' === trim( wp_strip_all_tags( $block_content ) ) ? '' : $block_content;
+		}
+	);
+}
+if ( isset( $_GET['reformbox-e2e-around'] ) && 'notice-data' === $_GET['reformbox-e2e-around'] ) {
+	add_filter(
+		'render_block_data',
+		static function ( $parsed_block ) {
+			if ( 'core/group' === $parsed_block['blockName'] && ! empty( $parsed_block['attrs']['reformboxEnabled'] ) ) {
+				$parsed_block['innerContent'] = array( '<p class="added">Members only</p>' );
+			}
+			return $parsed_block;
+		}
 	);
 }
 
