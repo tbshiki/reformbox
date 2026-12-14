@@ -306,6 +306,150 @@ test( 'Editor: a duplicated block gets its own ID, and one undo removes the dupl
 	expect( after.blocks[ 0 ].id ).toBe( 'rb68-dup' );
 } );
 
+/*
+ * While several blocks are selected, core's setAttributes() writes to all of
+ * them. An ID written that way lands on every selected block, so from three
+ * blocks on they kept replacing each other's ID until React gave up and one of
+ * them showed an error instead of its content.
+ */
+const selectBlocks = ( page, clientIds ) =>
+	page.evaluate( ( ids ) => {
+		window.wp.data
+			.dispatch( 'core/block-editor' )
+			.multiSelect( ids[ 0 ], ids[ ids.length - 1 ] );
+	}, clientIds );
+
+const crashedBlocks = ( page ) =>
+	page.evaluate( () => {
+		const canvas = document.querySelector( 'iframe[name="editor-canvas"]' );
+		return [ document, canvas?.contentDocument ]
+			.filter( Boolean )
+			.reduce(
+				( count, root ) =>
+					count +
+					root.querySelectorAll(
+						'.block-editor-block-list__block-crash-warning'
+					).length,
+				0
+			);
+	} );
+
+const topLevel = ( state, name ) =>
+	state.blocks.filter( ( block ) => block.name === name );
+
+for ( const { name, label, block } of [
+	{
+		name: 'core/paragraph',
+		label: 'Enable Lightbox on Click',
+		block: ( text, attrs ) => paragraph( text, attrs ),
+	},
+	{
+		name: 'core/group',
+		label: 'Enable as Lightbox Container',
+		block: ( text, attrs ) => group( attrs, paragraph( text ) ),
+	},
+] ) {
+	test( `Editor: enabling three selected blocks gives each its own ID (${ name })`, async ( {
+		page,
+	} ) => {
+		const post = await createPost(
+			page,
+			block( 'one' ) +
+				block( 'two', { reformboxId: 'rb78-kept' } ) +
+				block( 'three' )
+		);
+		await openEditor( page, post.id );
+
+		const before = topLevel( await editorState( page ), name );
+		expect( before.map( ( { enabled } ) => enabled ) ).toEqual( [
+			false,
+			false,
+			false,
+		] );
+
+		await openBlockSettings( page, before[ 0 ].clientId );
+		await selectBlocks(
+			page,
+			before.map( ( { clientId } ) => clientId )
+		);
+		const inspector = page.locator( '.block-editor-block-inspector' );
+		// The panel starts closed for a block without a lightbox.
+		await inspector
+			.getByRole( 'button', { name: 'ReformBox', exact: true } )
+			.click();
+		await inspector.getByLabel( label ).click();
+		await settle( page );
+
+		expect( await crashedBlocks( page ) ).toBe( 0 );
+		const enabled = topLevel( await editorState( page ), name );
+		expect( enabled.map( ( item ) => item.enabled ) ).toEqual( [
+			true,
+			true,
+			true,
+		] );
+		const ids = enabled.map( ( { id } ) => id );
+		expect( ids ).not.toContain( '' );
+		expect( new Set( ids ).size ).toBe( 3 );
+		// An ID that a block already had may be in use elsewhere.
+		expect( ids[ 1 ] ).toBe( 'rb78-kept' );
+
+		await undo( page );
+
+		const after = topLevel( await editorState( page ), name );
+		expect( after.map( ( item ) => item.enabled ) ).toEqual( [
+			false,
+			false,
+			false,
+		] );
+		expect( after.map( ( { id } ) => id ) ).toEqual( [
+			'',
+			'rb78-kept',
+			'',
+		] );
+	} );
+}
+
+test( 'Editor: duplicating three enabled blocks at once gives each copy its own ID', async ( {
+	page,
+} ) => {
+	const originals = [ 'rb78-a', 'rb78-b', 'rb78-c' ];
+	const post = await createPost(
+		page,
+		originals
+			.map( ( reformboxId ) =>
+				paragraph( reformboxId, {
+					reformboxEnabled: true,
+					reformboxId,
+				} )
+			)
+			.join( '' )
+	);
+	await openEditor( page, post.id );
+
+	// Core selects the copies, so their IDs are written while three are selected.
+	const before = await editorState( page );
+	await page.evaluate(
+		( clientIds ) => {
+			window.wp.data
+				.dispatch( 'core/block-editor' )
+				.duplicateBlocks( clientIds );
+		},
+		before.blocks.map( ( { clientId } ) => clientId )
+	);
+	await settle( page );
+
+	expect( await crashedBlocks( page ) ).toBe( 0 );
+	const ids = ( await editorState( page ) ).blocks.map( ( { id } ) => id );
+	expect( ids ).toHaveLength( 6 );
+	expect( ids.slice( 0, 3 ) ).toEqual( originals );
+	expect( new Set( ids ).size ).toBe( 6 );
+
+	await undo( page );
+
+	const after = await editorState( page );
+	expect( after.blocks.map( ( { id } ) => id ) ).toEqual( originals );
+} );
+
 for ( const mode of [ 'same', 'split' ] ) {
 	test( `Front end: enabled blocks inside an enabled Group (${ mode }) render no lightbox of their own`, async ( {
 		page,

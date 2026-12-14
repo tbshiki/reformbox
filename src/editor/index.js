@@ -208,8 +208,11 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 		);
 		const containerMode = getGroupModeFromAttributes( attributes );
 		const containerSlot = getGroupSlotFromAttributes( attributes );
-		const { selectBlock, __unstableMarkNextChangeAsNotPersistent } =
-			useDispatch( 'core/block-editor' );
+		const {
+			selectBlock,
+			updateBlockAttributes,
+			__unstableMarkNextChangeAsNotPersistent,
+		} = useDispatch( 'core/block-editor' );
 		const parentContainerInfo = useSelect(
 			( select ) => findParentContainerInfo( select, clientId ),
 			[ clientId ]
@@ -333,7 +336,14 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 				) {
 					__unstableMarkNextChangeAsNotPersistent();
 				}
-				setAttributes( { reformboxId: nextReformboxId } );
+				/*
+				 * Not setAttributes(): while several blocks are selected, it
+				 * writes to all of them, and their effects would keep replacing
+				 * each other's id.
+				 */
+				updateBlockAttributes( clientId, {
+					reformboxId: nextReformboxId,
+				} );
 			}
 		}, [
 			__unstableMarkNextChangeAsNotPersistent,
@@ -345,7 +355,7 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 			isLightboxEnabledBlock,
 			isSupported,
 			normalizedReformboxId,
-			setAttributes,
+			updateBlockAttributes,
 		] );
 
 		/*
@@ -372,14 +382,11 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 			videoRequiresPoster;
 
 		const handleEnableToggle = ( value ) => {
-			const next = { reformboxEnabled: value };
-			const sanitizedId = sanitizeReformBoxId( attributes.reformboxId );
-
-			if ( value ) {
-				next.reformboxId = sanitizedId || generateId( clientId );
-			}
-
-			setAttributes( next );
+			/*
+			 * Without an id: this writes to every selected block, and the
+			 * effect above gives each block that needs one its own.
+			 */
+			setAttributes( { reformboxEnabled: value } );
 		};
 
 		const handleCoreImageLightboxToggle = ( value ) => {
