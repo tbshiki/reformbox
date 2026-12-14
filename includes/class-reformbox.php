@@ -18,8 +18,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 class ReformBox {
 
 	/**
-	 * Marks around the content of a split Group while it renders. Never printed:
-	 * see mark_split_content() and render_container_block().
+	 * Marks around the content of a split Group while it renders. Set by
+	 * mark_split_content(), removed by render_container_block().
 	 */
 	const CONTENT_START = '<!--reformbox:content-->';
 	const CONTENT_END   = '<!--/reformbox:content-->';
@@ -81,6 +81,13 @@ class ReformBox {
 	private $open_container = null;
 
 	/**
+	 * Content taken out of the split Group being rendered.
+	 *
+	 * @var string
+	 */
+	private $split_content = '';
+
+	/**
 	 * Initialize the singleton instance.
 	 */
 	public static function init() {
@@ -107,6 +114,7 @@ class ReformBox {
 
 		// Container block (content displayed in lightbox).
 		add_filter( 'render_block', array( $this, 'mark_split_content' ), PHP_INT_MIN, 3 );
+		add_filter( 'render_block_core/group', array( $this, 'remove_split_content' ), 9 );
 		add_filter( 'render_block_core/group', array( $this, 'render_container_block' ), 10, 2 );
 
 		// Self-lightbox media block.
@@ -401,107 +409,115 @@ class ReformBox {
 			! isset( $block['blockName'] )
 			|| 'core/group' !== $block['blockName']
 			|| empty( $block['attrs']['reformboxEnabled'] )
+			|| empty( $block['innerBlocks'] )
 			|| 'split' !== $this->get_reformbox_mode( $block['attrs'] )
-			|| ! $instance instanceof WP_Block
-			|| count( $instance->inner_content ) < 2
 		) {
 			return $block_content;
 		}
 
 		// The HTML before the first and after the last inner block.
-		$chunks = $instance->inner_content;
-		$before = (string) reset( $chunks );
-		$after  = (string) end( $chunks );
-		if ( ! str_starts_with( $block_content, $before ) || ! str_ends_with( $block_content, $after ) ) {
-			return $block_content;
+		$chunks = $instance instanceof WP_Block ? $instance->inner_content : array();
+		$open   = (string) reset( $chunks );
+		$close  = (string) end( $chunks );
+		if (
+			'' === $open
+			|| '' === $close
+			|| ! str_starts_with( $block_content, $open )
+			|| ! str_ends_with( $block_content, $close )
+		) {
+			// Not core's own output, for example with a render callback for Groups.
+			if ( ! preg_match( '#^(\s*<([a-z][a-z0-9:-]*)\b[^>]*\bwp-block-group\b[^>]*>).*(</\2>\s*)$#is', $block_content, $matches ) ) {
+				return $block_content;
+			}
+			$open  = $matches[1];
+			$close = $matches[3];
 		}
 
-		$content_length = strlen( $block_content ) - strlen( $before ) - strlen( $after );
-
-		return $before
+		return $open
 			. self::CONTENT_START
-			. substr( $block_content, strlen( $before ), $content_length )
+			. substr( $block_content, strlen( $open ), strlen( $block_content ) - strlen( $open ) - strlen( $close ) )
 			. self::CONTENT_END
-			. $after;
+			. $close;
 	}
 
 	/**
-	 * Get what surrounds the marked content of a split Group.
+	 * Take the marked content out of a split Group.
+	 *
+	 * Its slots are rendered again later. Until then, core's filter for themes
+	 * without a theme.json could take a child Group for this one, and put the
+	 * start of its inner container inside the content and the end outside.
 	 *
 	 * @param string $block_content Rendered Group HTML.
-	 * @return array{before:string,open:string,close:string,after:string}|null
-	 *     `before`: what others added before the wrapper.
-	 *     `open`:   from the wrapper's tag to the content.
-	 *     `close`:  closing tags for `open`.
-	 *     `after`:  everything after the content.
+	 * @return string
+	 */
+	public function remove_split_content( $block_content ) {
+		$start = strpos( $block_content, self::CONTENT_START );
+		$end   = strrpos( $block_content, self::CONTENT_END );
+		if ( false === $start || false === $end || $end < $start ) {
+			return $block_content;
+		}
+
+		$start += strlen( self::CONTENT_START );
+
+		$this->split_content = substr( $block_content, $start, $end - $start );
+
+		return substr( $block_content, 0, $start ) . substr( $block_content, $end );
+	}
+
+	/**
+	 * Get what surrounds the content of a split Group.
+	 *
+	 * @param string $block_content Group HTML from remove_split_content().
+	 * @return array{before:string,open:string,after:string,dialog_open:string,dialog_close:string}|null
+	 *     For the page, with all that other plugins added: `before` the wrapper,
+	 *     `open` from the wrapper to the content, `after` the content.
+	 *     For the dialog: the tags of the wrapper and of core's inner container only.
 	 *     Null without the marks: another plugin put something else in the Group's place.
 	 */
 	private function get_split_frame( $block_content ) {
-		$start = strpos( $block_content, self::CONTENT_START );
-		$end   = strrpos( $block_content, self::CONTENT_END );
-		if ( false === $start || false === $end ) {
+		$parts = explode( self::CONTENT_START . self::CONTENT_END, $block_content, 2 );
+		if ( 2 !== count( $parts ) ) {
 			return null;
 		}
 
-		$html = substr( $block_content, 0, $start );
-		$tags = new class( $html ) extends WP_HTML_Tag_Processor {
+		$tags = new class( $parts[0] ) extends WP_HTML_Tag_Processor {
 			/**
-			 * Where the current tag starts.
+			 * Where the current tag is in the HTML.
 			 *
-			 * @return int Byte offset.
+			 * @return WP_HTML_Span
 			 */
-			public function get_tag_start() {
+			public function get_tag_span() {
 				$this->set_bookmark( 'tag' );
-				return $this->bookmarks['tag']->start;
+				return $this->bookmarks['tag'];
 			}
 		};
 
-		// The wrapper is the last Group tag before the content. Core can add a div inside it.
-		$wrapper_start = null;
-		$open_tags     = array();
-		$open_divs     = 0;
-		while ( $tags->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
-			$tag = strtolower( (string) $tags->get_tag() );
-			if ( 'div' === $tag ) {
-				$open_divs += $tags->is_tag_closer() ? -1 : 1;
+		// The wrapper is the last Group tag before the content.
+		$wrapper_start = 0;
+		$dialog_open   = '';
+		$dialog_close  = '';
+		while ( $tags->next_tag() ) {
+			$is_wrapper = '' === $dialog_open || $tags->has_class( 'wp-block-group' );
+			if ( ! $is_wrapper && ! $tags->has_class( 'wp-block-group__inner-container' ) ) {
+				continue;
 			}
 
-			if ( $tags->is_tag_closer() ) {
-				if ( end( $open_tags ) === $tag ) {
-					array_pop( $open_tags );
-				}
-			} elseif ( null === $wrapper_start || $tags->has_class( 'wp-block-group' ) ) {
-				$wrapper_start = $tags->get_tag_start();
-				$open_tags     = array( $tag );
-			} elseif ( 'div' === $tag || in_array( $tag, $open_tags, true ) ) {
-				$open_tags[] = $tag;
+			$span = $tags->get_tag_span();
+			if ( $is_wrapper ) {
+				$wrapper_start = $span->start;
+				$dialog_open   = '';
+				$dialog_close  = '';
 			}
-		}
-
-		$wrapper_start = (int) $wrapper_start;
-		$close         = '';
-		foreach ( $open_tags as $tag ) {
-			$close = '</' . $tag . '>' . $close;
-		}
-
-		/*
-		 * In themes without a theme.json, core adds an inner container to Groups.
-		 * With something in front of the wrapper, that div can open inside the
-		 * content, which is replaced, and still close after it. Left there, the
-		 * closing tag would close an element of the page instead.
-		 */
-		$after = substr( $block_content, $end + strlen( self::CONTENT_END ) );
-		if ( preg_match( '#^(?:\s*</div>)+#i', $after, $matches ) ) {
-			for ( $extra = substr_count( strtolower( $matches[0] ), '</div>' ) - $open_divs; $extra > 0; --$extra ) {
-				$after = preg_replace( '#^\s*</div>#i', '', $after );
-			}
+			$dialog_open .= substr( $parts[0], $span->start, $span->length );
+			$dialog_close = '</' . strtolower( (string) $tags->get_tag() ) . '>' . $dialog_close;
 		}
 
 		return array(
-			'before' => substr( $html, 0, $wrapper_start ),
-			'open'   => substr( $html, $wrapper_start ),
-			'close'  => $close,
-			'after'  => $after,
+			'before'       => substr( $parts[0], 0, $wrapper_start ),
+			'open'         => substr( $parts[0], $wrapper_start ),
+			'after'        => $parts[1],
+			'dialog_open'  => $dialog_open,
+			'dialog_close' => $dialog_close,
 		);
 	}
 
@@ -934,6 +950,8 @@ class ReformBox {
 		$modal   = $slots['modal'] ?? '';
 
 		if ( '' === $preview && '' === $modal ) {
+			// Same content in both, as rendered by core.
+			$block_content   = str_replace( self::CONTENT_START . self::CONTENT_END, $this->split_content, $block_content );
 			$trigger_content = $this->add_trigger_attribute( $block_content, $id );
 			$dialog_content  = $block_content;
 		} else {
@@ -942,7 +960,7 @@ class ReformBox {
 				? $frame['open'] . $this->build_details_button( $id ) . $frame['after']
 				: $this->add_trigger_attribute( $frame['open'] . $preview . $frame['after'], $id );
 			$trigger_content = $frame['before'] . $trigger_content;
-			$dialog_content  = $frame['open'] . ( '' === $modal ? $preview : $modal ) . $frame['close'];
+			$dialog_content  = $frame['dialog_open'] . ( '' === $modal ? $preview : $modal ) . $frame['dialog_close'];
 		}
 
 		return $trigger_content . $this->get_lightbox_overlay( $dialog_content, $id, $block['attrs'] );

@@ -56,43 +56,98 @@ for ( const { around, added } of [
 	{ around: 'style', added: '<style>.added{}</style>' },
 	{ around: 'script', added: 'window.added = ' },
 	{ around: 'before', added: '<div class="added">' },
+	{ around: 'trimmed', added: '<div class="added">' },
 	{ around: 'after', added: '<div class="added">' },
 	{ around: 'wrapper', added: '<div class="added">' },
+	{ around: 'escape', added: '<div class="added">' },
+	{ around: 'inside', added: '<section class="added">' },
 ] ) {
-	for ( const { name, inner } of [
-		{ name: 'Preview and Modal', inner: preview + modal },
-		{ name: 'Modal only', inner: modal },
-	] ) {
-		test( `The Group stays a split lightbox when another plugin adds to it (${ around }, ${ name })`, async ( {
+	test( `A Group stays a split lightbox when another plugin adds to it (${ around })`, async ( {
+		page,
+	} ) => {
+		const buttonOnly = `[data-reformbox-trigger="${ ID }-button"]`;
+		const post = await createPost(
 			page,
-		} ) => {
-			const post = await createPost( page, split( inner ) );
+			group(
+				{},
+				split( `\n${ preview }\n${ modal }` ) +
+					split( `\n${ modal }`, {
+						reformboxId: `${ ID }-button`,
+					} ) +
+					paragraph( 'neighbour' )
+			) + paragraph( 'end' )
+		);
+
+		for ( const theme of [ 'block', 'classic' ] ) {
 			const html = await open( page, post, {
 				'reformbox-e2e-around': around,
+				...( theme === 'classic' && {
+					'reformbox-e2e-theme': 'classic',
+				} ),
 			} );
 
-			expect( count( html, added ) ).toBe( 1 );
-			expect( count( html, '>secret<' ) ).toBe( 1 );
+			// Once for each Group: in the page, not in the dialog as well.
+			expect( count( html, added ) ).toBe( 2 );
+			expect( count( html, '>secret<' ) ).toBe( 2 );
 			expect( html ).not.toMatch( /<!--\/?reformbox/ );
-			await expect( overlay( page ).getByText( 'secret' ) ).toHaveCount(
-				1
+			await expect( page.locator( '.reformbox-overlay' ) ).toHaveCount(
+				2
 			);
+			await expect(
+				page.locator( '.reformbox-content' ).getByText( 'secret' )
+			).toHaveCount( 2 );
 
-			const isButton = inner === modal;
-			await expect( trigger( page ) ).toHaveCount( 1 );
-			await expect( trigger( page ) ).toHaveClass(
-				isButton ? /reformbox-details-trigger/ : /wp-block-group/
-			);
-			await (
-				isButton
-					? trigger( page )
-					: trigger( page ).getByText( 'shown' )
-			).click();
-			await expect( overlay( page ).getByText( 'secret' ) ).toBeVisible();
+			// The wrapper is the trigger, or holds it.
+			await expect( trigger( page ) ).toHaveClass( /wp-block-group/ );
+			await expect( trigger( page ) ).toContainText( 'shown' );
+			await expect(
+				page
+					.locator( '.wp-block-group .wp-block-group' )
+					.locator( buttonOnly )
+			).toHaveCount( 1 );
+
+			/*
+			 * No tag is missing or left over: that would move what follows into
+			 * the trigger or out of the outer Group.
+			 */
+			await expect(
+				page.locator(
+					'[data-reformbox-trigger] .reformbox-overlay, .reformbox-overlay .reformbox-overlay'
+				)
+			).toHaveCount( 0 );
+			const outer = {
+				block: '.entry-content > .wp-block-group',
+				classic:
+					'main > .wp-block-group > .wp-block-group__inner-container',
+			}[ theme ];
+			await expect(
+				page.locator(
+					// The added div closes the outer Group and takes its place.
+					around === 'escape' ? '.added > p' : `${ outer } > p`
+				)
+			).toHaveText( [ 'neighbour' ] );
+			await expect(
+				page.locator(
+					theme === 'classic' ? 'main > p' : '.entry-content > p'
+				)
+			).toHaveText( [ 'end' ] );
+		}
+
+		await open( page, post, { 'reformbox-e2e-around': around } );
+		for ( const { opener, dialog } of [
+			{ opener: trigger( page ).getByText( 'shown' ), dialog: ID },
+			{ opener: page.locator( buttonOnly ), dialog: `${ ID }-button` },
+		] ) {
+			await opener.click();
+			const secret = page.locator( `#${ dialog }` ).getByText( 'secret' );
+			await expect( secret ).toBeVisible();
 			await page.keyboard.press( 'Escape' );
-			await expect( trigger( page ) ).toBeFocused();
-		} );
-	}
+			await expect(
+				page.locator( `[data-reformbox-trigger="${ dialog }"]` )
+			).toBeFocused();
+			await expect( secret ).toBeHidden();
+		}
+	} );
 }
 
 // For example, a membership plugin that hides the block from some visitors.
@@ -153,36 +208,4 @@ test( 'In a classic theme the wrapper has the same structure as without a lightb
 			overlay( page ).locator( '.reformbox-content > .wp-block-group' )
 		)
 	).toEqual( control );
-} );
-
-/*
- * When something stands right before the wrapper, core adds that container to
- * the first child Group instead. A closing tag left over from it would close
- * whatever the Group is in.
- */
-test( 'In a classic theme nothing after the Group falls out of its place', async ( {
-	page,
-} ) => {
-	const post = await createPost(
-		page,
-		group(
-			{},
-			split( `\n${ preview }\n${ modal }` ) + paragraph( 'neighbour' )
-		)
-	);
-	await open( page, post, {
-		'reformbox-e2e-theme': 'classic',
-		'reformbox-e2e-around': 'trimmed',
-	} );
-
-	// The outer Group's container holds both, as written in the post.
-	await expect(
-		page
-			.locator(
-				'main > .wp-block-group > .wp-block-group__inner-container'
-			)
-			.filter( { has: trigger( page ) } )
-			.locator( '> p' )
-	).toHaveText( [ 'neighbour' ] );
-	await expect( overlay( page ).getByText( 'neighbour' ) ).toHaveCount( 0 );
 } );

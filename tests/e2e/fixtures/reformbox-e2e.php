@@ -128,6 +128,14 @@ $reformbox_e2e_around = array(
 	'trimmed' => static function ( $html ) {
 		return '<div class="added">added</div>' . trim( $html );
 	},
+	// Out of the element it is in, for example to span the window.
+	'escape'  => static function ( $html ) {
+		return '</div>' . $html . '<div class="added">';
+	},
+	// Around the content, inside the wrapper.
+	'inside'  => static function ( $html ) {
+		return preg_replace( '#^(\s*<div\b[^>]*>)(.*)(</div>\s*)$#s', '$1<section class="added">$2</section>$3', $html );
+	},
 	'notice'  => static function () {
 		return '<p class="added">Members only</p>';
 	},
