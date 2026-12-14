@@ -12,6 +12,37 @@ const overlayFor = ( page, id ) => page.locator( `#${ id }` );
 const triggerFor = ( page, id ) =>
 	page.locator( `[data-reformbox-trigger][aria-controls="${ id }"]` );
 
+/**
+ * Answers the demo video request with one second of silence (8 kHz, 8-bit mono
+ * PCM), so playing it needs neither the network nor an MP4 decoder.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+const serveSilentMedia = ( page ) => {
+	const sampleRate = 8000;
+	const header = Buffer.alloc( 44 );
+	header.write( 'RIFF', 0 );
+	header.writeUInt32LE( 36 + sampleRate, 4 );
+	header.write( 'WAVEfmt ', 8 );
+	header.writeUInt32LE( 16, 16 ); // Size of the fmt chunk.
+	header.writeUInt16LE( 1, 20 ); // PCM.
+	header.writeUInt16LE( 1, 22 ); // Channels.
+	header.writeUInt32LE( sampleRate, 24 );
+	header.writeUInt32LE( sampleRate, 28 ); // Bytes per second.
+	header.writeUInt16LE( 1, 32 ); // Bytes per sample.
+	header.writeUInt16LE( 8, 34 ); // Bits per sample.
+	header.write( 'data', 36 );
+	header.writeUInt32LE( sampleRate, 40 );
+
+	return page.route( '**/*.mp4', ( route ) =>
+		route.fulfill( {
+			contentType: 'audio/wav',
+			// 128 is the midpoint of unsigned 8-bit samples.
+			body: Buffer.concat( [ header, Buffer.alloc( sampleRate, 128 ) ] ),
+		} )
+	);
+};
+
 test.beforeEach( async ( { page } ) => {
 	// The first request auto-logs the admin in and redirects back to '/'.
 	await page.goto( '/' );
@@ -200,6 +231,7 @@ test( 'Focus trap: skips disabled and hidden elements and cycles between the vid
 	const closeButton = overlay.locator( '.reformbox-close' );
 	const video = overlay.locator( 'video[controls]' );
 
+	await serveSilentMedia( page );
 	await overlay.evaluate( ( element ) => {
 		const disabledButton = document.createElement( 'button' );
 		disabledButton.disabled = true;
@@ -232,6 +264,11 @@ test( 'Focus trap: skips disabled and hidden elements and cycles between the vid
 			{ once: true }
 		);
 	} );
+	// Right after load(), while the browser is still selecting the source, the
+	// native controls ignore Space.
+	await expect
+		.poll( () => video.evaluate( ( media ) => media.readyState ) )
+		.toBeGreaterThan( 0 );
 	await page.keyboard.press( 'Space' );
 	await expect( video ).toHaveAttribute(
 		'data-reformbox-keyboard-played',
