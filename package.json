@@ -1,6 +1,6 @@
 {
   "name": "reformbox",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "ReformBox – Universal Lightbox for WordPress",
   "author": "tbshiki",
   "license": "GPL-2.0-or-later",
@@ -9,6 +9,7 @@
     "includes",
     "languages",
     "src",
+    "changelog.txt",
     "readme.txt",
     "reformbox.php",
     "package.json",

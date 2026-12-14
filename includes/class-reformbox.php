@@ -67,6 +67,13 @@ class ReformBox {
 	private $core_overlay_css_enqueued = false;
 
 	/**
+	 * Content of the enabled Group being rendered, or null outside of one.
+	 *
+	 * @var array|null
+	 */
+	private $open_container = null;
+
+	/**
 	 * Initialize the singleton instance.
 	 */
 	public static function init() {
@@ -86,6 +93,10 @@ class ReformBox {
 
 		// Frontend assets (register early, enqueue lazily).
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_frontend_assets' ) );
+
+		// A ReformBox Group owns the lightbox for the blocks inside it.
+		// Last, so that it sees the attributes the block will render with.
+		add_filter( 'render_block_data', array( $this, 'follow_parent_container' ), PHP_INT_MAX );
 
 		// Container block (content displayed in lightbox).
 		add_filter( 'render_block_core/group', array( $this, 'render_container_block' ), 10, 2 );
@@ -675,7 +686,84 @@ class ReformBox {
 		);
 	}
 
+	/**
+	 * Whether a block rendered nothing.
+	 *
+	 * Core's block visibility and other plugins' `render_block` filters can empty
+	 * a block before the `render_block_{name}` filters run. Such a block gets no
+	 * lightbox: no id is reserved for it and no assets are enqueued.
+	 *
+	 * @param mixed $block_content Rendered block content.
+	 * @return bool
+	 */
+	private function is_empty_output( $block_content ) {
+		return '' === trim( (string) $block_content );
+	}
+
 	// render_block callbacks.
+
+	/**
+	 * Inside an enabled Group, switch off the lightboxes of the blocks it contains.
+	 *
+	 * The Group is the trigger and its content is the dialog, so a nested trigger
+	 * would sit inside a button and repeat itself in the dialog. The blocks keep
+	 * their own settings in the post: the editor does not rewrite them, and they
+	 * apply again once the Group is disabled.
+	 *
+	 * Runs before each block renders, inner blocks included; render_container_block()
+	 * runs when the Group is done.
+	 *
+	 * @param array $parsed_block Parsed block about to be rendered.
+	 * @return array
+	 */
+	public function follow_parent_container( $parsed_block ) {
+		if ( ! is_array( $parsed_block ) ) {
+			return $parsed_block;
+		}
+
+		$name    = isset( $parsed_block['blockName'] ) ? $parsed_block['blockName'] : '';
+		$enabled = ! empty( $parsed_block['attrs']['reformboxEnabled'] );
+
+		if ( null !== $this->open_container ) {
+			if ( $enabled ) {
+				$parsed_block['attrs']['reformboxEnabled'] = false;
+			}
+
+			// Core reads the image lightbox from the same attributes.
+			if (
+				'core/image' === $name
+				&& isset( $parsed_block['attrs']['lightbox'] )
+				&& is_array( $parsed_block['attrs']['lightbox'] )
+				&& ! empty( $parsed_block['attrs']['lightbox']['enabled'] )
+			) {
+				$parsed_block['attrs']['lightbox']['enabled'] = false;
+			}
+
+			return $parsed_block;
+		}
+
+		if ( 'core/group' === $name && $enabled ) {
+			$this->open_container = $this->get_container_content( $parsed_block );
+		}
+
+		return $parsed_block;
+	}
+
+	/**
+	 * What identifies a Group from the start to the end of its rendering.
+	 *
+	 * Not its attributes, which other plugins can still change in between, and not
+	 * a mark on the block: core names CSS classes after a hash of the whole block.
+	 *
+	 * @param array $block Parsed block data.
+	 * @return array
+	 */
+	private function get_container_content( $block ) {
+		return array(
+			isset( $block['innerBlocks'] ) ? $block['innerBlocks'] : array(),
+			isset( $block['innerHTML'] ) ? $block['innerHTML'] : '',
+		);
+	}
 
 	/**
 	 * Group → lightbox container.
@@ -685,7 +773,32 @@ class ReformBox {
 	 * @return string
 	 */
 	public function render_container_block( $block_content, $block ) {
-		if ( empty( $block['attrs']['reformboxEnabled'] ) ) {
+		$html = empty( $block['attrs']['reformboxEnabled'] )
+			? $block_content
+			: $this->build_container_lightbox( $block_content, $block );
+
+		/*
+		 * Pairs with follow_parent_container(), after the split mode re-render
+		 * above, which still runs inside this Group. Not only for a Group that is
+		 * still enabled: another plugin can switch it off in between, and leaving
+		 * it open would switch off every lightbox after this one.
+		 */
+		if ( null !== $this->open_container && $this->get_container_content( $block ) === $this->open_container ) {
+			$this->open_container = null;
+		}
+
+		return $html;
+	}
+
+	/**
+	 * Build the trigger and overlay for an enabled Group.
+	 *
+	 * @param string $block_content Rendered block content.
+	 * @param array  $block         Parsed block data.
+	 * @return string
+	 */
+	private function build_container_lightbox( $block_content, $block ) {
+		if ( $this->is_empty_output( $block_content ) ) {
 			return $block_content;
 		}
 
@@ -720,7 +833,7 @@ class ReformBox {
 	 * @return string
 	 */
 	public function render_video_block( $block_content, $block ) {
-		if ( ! empty( $block['attrs']['reformboxEnabled'] ) ) {
+		if ( ! empty( $block['attrs']['reformboxEnabled'] ) && ! $this->is_empty_output( $block_content ) ) {
 			if ( '' === $this->get_video_poster_url( $block_content, $block['attrs'] ?? array() ) ) {
 				return $block_content;
 			}
@@ -756,7 +869,7 @@ class ReformBox {
 	 * @return string
 	 */
 	public function render_trigger_block( $block_content, $block ) {
-		if ( ! empty( $block['attrs']['reformboxEnabled'] ) ) {
+		if ( ! empty( $block['attrs']['reformboxEnabled'] ) && ! $this->is_empty_output( $block_content ) ) {
 			$id = $this->get_reformbox_id( $block['attrs'] );
 			if ( '' === $id ) {
 				return $block_content;

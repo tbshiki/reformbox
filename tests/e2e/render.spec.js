@@ -13,7 +13,7 @@ test.beforeEach( async ( { page } ) => {
 	await page.goto( '/reformbox-fixtures/' );
 } );
 
-test( '同じ ReformBox ID を 2 ブロックに指定しても、出力の id は重複しない', async ( {
+test( 'two blocks given the same ReformBox ID still get unique ids in the output', async ( {
 	page,
 } ) => {
 	const overlayIds = await page
@@ -23,7 +23,7 @@ test( '同じ ReformBox ID を 2 ブロックに指定しても、出力の id �
 	expect( overlayIds.length ).toBeGreaterThanOrEqual( 2 );
 	expect(
 		new Set( overlayIds ).size,
-		`オーバーレイの id が重複している: ${ overlayIds.join( ', ' ) }`
+		`duplicate overlay ids: ${ overlayIds.join( ', ' ) }`
 	).toBe( overlayIds.length );
 
 	// Both triggers must still point at an overlay that exists.
@@ -36,12 +36,12 @@ test( '同じ ReformBox ID を 2 ブロックに指定しても、出力の id �
 	for ( const id of controlled ) {
 		await expect(
 			page.locator( `#${ id }` ),
-			`aria-controls="${ id }" の参照先が無い`
+			`aria-controls="${ id }" points at nothing`
 		).toHaveCount( 1 );
 	}
 } );
 
-test( 'split で Modal 未割り当てなら、モーダルは Preview の内容へフォールバックする', async ( {
+test( 'split without a Modal slot falls back to the Preview content in the modal', async ( {
 	page,
 } ) => {
 	const trigger = page.locator(
@@ -59,3 +59,34 @@ test( 'split で Modal 未割り当てなら、モーダルは Preview の内容
 	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'false' );
 	await expect( overlay ).toContainText( 'preview-only-content' );
 } );
+
+/*
+ * reformbox-e2e-empty stands in for whatever empties a block before this
+ * plugin sees it: core's block visibility, or another plugin's render_block
+ * filter. The demo page covers the Group, paragraph and video callbacks.
+ */
+for ( const path of [ '/reformbox-fixtures/', '/' ] ) {
+	test( `a block whose output is empty gets no overlay and no CSS/JS (${ path })`, async ( {
+		page,
+	} ) => {
+		const overlays = page.locator( '.reformbox-overlay' );
+		const triggers = page.locator( '[data-reformbox-trigger]' );
+		const stylesheet = page.locator( '#reformbox-view-css' );
+		const script = page.locator(
+			'script[src*="/reformbox/build/view.js"]'
+		);
+
+		// Control: the same page as it normally renders.
+		await page.goto( path );
+		expect( await overlays.count() ).toBeGreaterThan( 0 );
+		await expect( stylesheet ).toHaveCount( 1 );
+		await expect( script ).toHaveCount( 1 );
+
+		await page.goto( `${ path }?reformbox-e2e-empty=1` );
+		await expect( page.locator( 'body' ) ).toBeVisible();
+		await expect( overlays ).toHaveCount( 0 );
+		await expect( triggers ).toHaveCount( 0 );
+		await expect( stylesheet ).toHaveCount( 0 );
+		await expect( script ).toHaveCount( 0 );
+	} );
+}

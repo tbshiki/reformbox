@@ -14,6 +14,8 @@ import './style.css';
 	let activeOverlay = null;
 	let activeTrigger = null;
 	let previousFocus = null;
+	// The key that opened the current lightbox, while it is still held down.
+	let heldOpeningKey = null;
 	let resizeFrame = null;
 	let lockedScrollX = 0;
 	let lockedScrollY = 0;
@@ -700,7 +702,9 @@ import './style.css';
 
 		if ( previousFocus && typeof previousFocus.focus === 'function' ) {
 			try {
-				previousFocus.focus();
+				// The scroll position was just restored. Without preventScroll the
+				// browser scrolls a trigger taller than the viewport back into view.
+				previousFocus.focus( { preventScroll: true } );
 			} catch {
 				// Ignore focus restoration errors for detached elements.
 			}
@@ -833,6 +837,19 @@ import './style.css';
 	} );
 
 	document.addEventListener( 'keydown', ( event ) => {
+		/*
+		 * Opening moves focus to the close button, so the repeats of the key
+		 * that opened the lightbox would press that button and close it again.
+		 * Swallow them until the key is released or another key is pressed.
+		 */
+		if ( event.repeat && event.key === heldOpeningKey ) {
+			event.preventDefault();
+			return;
+		}
+		if ( ! event.repeat ) {
+			heldOpeningKey = null;
+		}
+
 		const trigger = getTriggerFromTarget( event.target );
 
 		if ( trigger && ( event.key === 'Enter' || event.key === ' ' ) ) {
@@ -846,6 +863,14 @@ import './style.css';
 			}
 
 			event.preventDefault();
+
+			// A key held since before focus reached the trigger (for example on
+			// the close button, which hands focus back here) must not open it.
+			if ( event.repeat ) {
+				return;
+			}
+
+			heldOpeningKey = event.key;
 			openLightbox( overlay, trigger, trigger );
 			return;
 		}
@@ -856,6 +881,12 @@ import './style.css';
 		}
 
 		handleTabKey( event );
+	} );
+
+	document.addEventListener( 'keyup', ( event ) => {
+		if ( event.key === heldOpeningKey ) {
+			heldOpeningKey = null;
+		}
 	} );
 
 	window.addEventListener( 'resize', () => {

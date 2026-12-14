@@ -1,10 +1,10 @@
 === ReformBox ===
 Contributors: tbshiki
 Tags: lightbox, modal, gutenberg, blocks, popup
-Requires at least: 6.4
+Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.6
+Stable tag: 0.3.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -76,6 +76,17 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 
 == Changelog ==
 
+= 0.3.7 =
+* Now requires WordPress 6.6 or later. The block editor panel has depended on a script that WordPress only ships from 6.6, so on 6.4 and 6.5 the ReformBox settings never appeared in the editor
+* Holding Enter or Space on a trigger no longer makes the lightbox open and close repeatedly; it opens once and stays open
+* Closing a lightbox no longer scrolls the page when its trigger is taller than the screen
+* A block that renders nothing (hidden with block visibility, or emptied by another plugin) no longer leaves an empty dialog on the page or loads the lightbox CSS and JS
+* Blocks inside a ReformBox Group now keep their own lightbox settings; the Group simply takes over while it is enabled, and the settings apply again once it is disabled. The editor used to switch them off for good
+* Undo now works after enabling ReformBox on a Group that contains lightbox blocks, after removing a video's poster image, and after duplicating a lightbox block. Opening a post no longer marks it as changed
+* Turning on ReformBox for three or more selected blocks, or duplicating three or more lightbox blocks at once, no longer makes one of them show an error in the editor. Each block now gets its own ID
+* On the front end, a lightbox block inside a ReformBox Group no longer gets a second, nested lightbox when the post was written by hand or saved by an older version
+* Removed the outdated translation template (.pot) from the plugin. Translations are delivered by WordPress.org language packs, as before
+
 = 0.3.6 =
 * Verified against WordPress 7.2 and updated the tested-up-to version
 * Group and Paragraph triggers now show the pointer cursor instead of the magnifier, since they open a dialog rather than enlarge an image; video and core image lightboxes keep the magnifier
@@ -86,40 +97,5 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * An autoplay video no longer starts playing when its lightbox opens for visitors who prefer reduced motion, as core's Video block does from WordPress 7.2; it opens paused and plays from its controls, which are shown even if the video was saved without them
 * A video with a minimum width or height (WordPress 7.2) now fits the lightbox on small screens; the inline size used to override the lightbox sizing, leaving a cropped corner with the controls cut off
 
-= 0.3.5 =
-* Preserved `inert` attributes owned by themes, WordPress core, or other plugins when a ReformBox lightbox closes
-* Expanded the focus trap to media controls, iframes, summary elements, and editable content while excluding disabled, hidden, inert, and negative-tabindex elements
-* Updated development dependencies to reduce known build-tool vulnerabilities; the distributed WordPress plugin continues to have no runtime npm dependencies
-
-= 0.3.4 =
-* Verified against WordPress 7.1 and updated the tested-up-to version
-* Made the page behind an open lightbox inert, so screen readers and keyboard focus stay inside the dialog (same approach as the core image lightbox)
-* Fixed the overlay opacity setting being ignored on pages that also load core's image lightbox styles; video overlays could turn fully opaque there
-* Fixed lightbox dialogs being nearly edge-to-edge on phone widths; the gutter is now a consistent 16px at every viewport width
-* Fixed short content collapsing into a very narrow dialog box
-* Added WordPress 7.1's `wp-lightbox-close-button` class to the close button so it keeps matching the core lightbox design
-
-= 0.3.3 =
-* Unified ReformBox overlay controls into a single background color + opacity setting
-* Improved consistency of overlay background rendering across ReformBox lightboxes
-* Kept WordPress core lightbox appearance override separate from ReformBox overlay controls
-
-= 0.3.2 =
-* Improved overlay styling and close behavior to avoid unintended interactions with page content and WordPress core lightbox instances
-
-= 0.3.1 =
-* Clarified Image and Video lightbox behavior in the plugin documentation
-
-= 0.3.0 =
-* Improved internal code quality and release preparation for the plugin
-
-= 0.2.0 =
-* Added Group split mode and refined lightbox behavior for content and media blocks
-
-= 0.1.0 =
-* Initial release
-* Group block as lightbox container
-* Image/Video block self-lightbox
-* Paragraph block as self-lightbox
-* Core-aligned zoom animation
-* Keyboard and accessibility support
+= Older versions =
+See [changelog.txt](https://github.com/tbshiki/reformbox/blob/main/changelog.txt), which is also included in the plugin.

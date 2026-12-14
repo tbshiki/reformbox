@@ -12,13 +12,46 @@ const overlayFor = ( page, id ) => page.locator( `#${ id }` );
 const triggerFor = ( page, id ) =>
 	page.locator( `[data-reformbox-trigger][aria-controls="${ id }"]` );
 
+/**
+ * Answers the demo video request with one second of silence (8 kHz, 8-bit mono
+ * PCM), so playing it needs neither the network nor an MP4 decoder.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+const serveSilentMedia = ( page ) => {
+	const sampleRate = 8000;
+	const header = Buffer.alloc( 44 );
+	header.write( 'RIFF', 0 );
+	header.writeUInt32LE( 36 + sampleRate, 4 );
+	header.write( 'WAVEfmt ', 8 );
+	header.writeUInt32LE( 16, 16 ); // Size of the fmt chunk.
+	header.writeUInt16LE( 1, 20 ); // PCM.
+	header.writeUInt16LE( 1, 22 ); // Channels.
+	header.writeUInt32LE( sampleRate, 24 );
+	header.writeUInt32LE( sampleRate, 28 ); // Bytes per second.
+	header.writeUInt16LE( 1, 32 ); // Bytes per sample.
+	header.writeUInt16LE( 8, 34 ); // Bits per sample.
+	header.write( 'data', 36 );
+	header.writeUInt32LE( sampleRate, 40 );
+
+	return page.route( '**/*.mp4', ( route ) =>
+		route.fulfill( {
+			contentType: 'audio/wav',
+			// 128 is the midpoint of unsigned 8-bit samples.
+			body: Buffer.concat( [ header, Buffer.alloc( sampleRate, 128 ) ] ),
+		} )
+	);
+};
+
 test.beforeEach( async ( { page } ) => {
 	// The first request auto-logs the admin in and redirects back to '/'.
 	await page.goto( '/' );
 	await expect( overlayFor( page, 'demo-group-same' ) ).toHaveCount( 1 );
 } );
 
-test( 'Group(same): トリガーで開き、ESC で閉じる', async ( { page } ) => {
+test( 'Group(same): opens from the trigger and closes on Escape', async ( {
+	page,
+} ) => {
 	const overlay = overlayFor( page, 'demo-group-same' );
 	const trigger = triggerFor( page, 'demo-group-same' );
 	const body = page.locator( 'body' );
@@ -40,7 +73,7 @@ test( 'Group(same): トリガーで開き、ESC で閉じる', async ( { page } 
 	await expect( body ).not.toHaveClass( /reformbox-open/ );
 } );
 
-test( 'Group(same): 閉じるボタンでも閉じる', async ( { page } ) => {
+test( 'Group(same): closes from the close button', async ( { page } ) => {
 	const overlay = overlayFor( page, 'demo-group-same' );
 
 	await triggerFor( page, 'demo-group-same' ).click();
@@ -51,7 +84,7 @@ test( 'Group(same): 閉じるボタンでも閉じる', async ( { page } ) => {
 	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
 } );
 
-test( 'Video: 開くまで動画をロードしない', async ( { page } ) => {
+test( 'Video: does not load the video until opened', async ( { page } ) => {
 	const overlay = overlayFor( page, 'demo-video' );
 	const video = overlay.locator( 'video[data-reformbox-video="true"]' );
 
@@ -66,7 +99,7 @@ test( 'Video: 開くまで動画をロードしない', async ( { page } ) => {
 	await expect( video ).toHaveAttribute( 'data-reformbox-loaded', 'true' );
 } );
 
-test( '背景の不活性化: 開いている間だけ背景が inert になり、閉じると付与分を解除する', async ( {
+test( 'Background inert: the background is inert only while open, and closing removes what was added', async ( {
 	page,
 } ) => {
 	const overlay = overlayFor( page, 'demo-group-same' );
@@ -96,9 +129,9 @@ test( '背景の不活性化: 開いている間だけ背景が inert になり�
 	expect( whileOpen.inertCount ).toBeGreaterThan( 0 );
 	expect(
 		whileOpen.backgroundLeftOut,
-		'inert が付いていない body 直下の要素が残っている'
+		'a direct child of body is left without inert'
 	).toEqual( [] );
-	expect( whileOpen.overlayInert, 'オーバーレイ自身が inert になっている' ).toBe(
+	expect( whileOpen.overlayInert, 'the overlay itself became inert' ).toBe(
 		false
 	);
 
@@ -111,7 +144,7 @@ test( '背景の不活性化: 開いている間だけ背景が inert になり�
 	await expect( trigger ).toBeFocused();
 } );
 
-test( '背景の不活性化: ページ側が元から指定した inert を閉じた後も保つ', async ( {
+test( 'Background inert: inert set by the page itself is kept after closing', async ( {
 	page,
 } ) => {
 	const preexistingInert = page.locator( '#preexisting-inert' );
@@ -139,7 +172,7 @@ test( '背景の不活性化: ページ側が元から指定した inert を閉�
 	await expect( preexistingInert ).toHaveAttribute( 'inert', '' );
 } );
 
-test( '背景の不活性化: 別のライトボックスへ入れ替えても解除漏れが起きない', async ( {
+test( 'Background inert: switching to another lightbox leaves no inert behind', async ( {
 	page,
 } ) => {
 	await triggerFor( page, 'demo-group-same' ).click();
@@ -165,7 +198,7 @@ test( '背景の不活性化: 別のライトボックスへ入れ替えても�
 	await expect( page.locator( '[inert]' ) ).toHaveCount( 0 );
 } );
 
-test( 'フォーカストラップ: Tab がオーバーレイ内に留まり、閉じるとトリガーへ戻る', async ( {
+test( 'Focus trap: Tab stays inside the overlay, and closing returns focus to the trigger', async ( {
 	page,
 } ) => {
 	const overlay = overlayFor( page, 'demo-group-same' );
@@ -181,7 +214,7 @@ test( 'フォーカストラップ: Tab がオーバーレイ内に留まり、�
 		);
 		expect(
 			staysInside,
-			`Tab を ${ press } 回押した時点でフォーカスがオーバーレイの外に出た`
+			`focus left the overlay after ${ press } Tab presses`
 		).toBe( true );
 	}
 
@@ -191,13 +224,14 @@ test( 'フォーカストラップ: Tab がオーバーレイ内に留まり、�
 	await expect( trigger ).toBeFocused();
 } );
 
-test( 'フォーカストラップ: 無効・非表示要素を飛ばして video と閉じるボタンを循環する', async ( {
+test( 'Focus trap: skips disabled and hidden elements and cycles between the video and the close button', async ( {
 	page,
 } ) => {
 	const overlay = overlayFor( page, 'demo-video' );
 	const closeButton = overlay.locator( '.reformbox-close' );
 	const video = overlay.locator( 'video[controls]' );
 
+	await serveSilentMedia( page );
 	await overlay.evaluate( ( element ) => {
 		const disabledButton = document.createElement( 'button' );
 		disabledButton.disabled = true;
@@ -230,6 +264,11 @@ test( 'フォーカストラップ: 無効・非表示要素を飛ばして vide
 			{ once: true }
 		);
 	} );
+	// Right after load(), while the browser is still selecting the source, the
+	// native controls ignore Space.
+	await expect
+		.poll( () => video.evaluate( ( media ) => media.readyState ) )
+		.toBeGreaterThan( 0 );
 	await page.keyboard.press( 'Space' );
 	await expect( video ).toHaveAttribute(
 		'data-reformbox-keyboard-played',
@@ -242,15 +281,104 @@ test( 'フォーカストラップ: 無効・非表示要素を飛ばして vide
 } );
 
 /*
- * RB-24. The demo page also holds a core image lightbox, so core's block styles
- * are printed on it — after this plugin's stylesheet. Core styles the same
+ * The demo page also holds a core image lightbox, so core's block styles are
+ * printed on it — after this plugin's stylesheet. Core styles the same
  * `.wp-lightbox-overlay .scrim` with an opaque background and `opacity: .9`, so
- * at equal specificity it used to win: media overlays lost their alpha entirely
- * and content dialogs ended up at 0.9 x 0.9 once the fade animation was out of
- * the way. Reduced motion is what removes that animation, which is why these
- * run with it forced on.
+ * at equal specificity it would win: media overlays would lose their alpha
+ * entirely and content dialogs would end up at 0.9 x 0.9 once the fade
+ * animation is out of the way. Reduced motion is what removes that animation,
+ * which is why these run with it forced on.
  */
-test.describe( 'scrim の不透明度', () => {
+/*
+ * Pressing a key that is already down sends keydown with repeat set, which is
+ * what a held key does. Opening moves focus to the close button and closing
+ * moves it back to the trigger, so an unguarded held Enter would bounce between
+ * the two.
+ */
+for ( const key of [ 'Enter', 'Space' ] ) {
+	test( `Key repeat: holding ${ key } opens once and stays open`, async ( {
+		page,
+	} ) => {
+		const overlay = overlayFor( page, 'demo-group-same' );
+		const closeButton = overlay.locator( '.reformbox-close' );
+
+		await triggerFor( page, 'demo-group-same' ).focus();
+		for ( let press = 1; press <= 6; press++ ) {
+			await page.keyboard.down( key );
+		}
+
+		await expect( overlay ).toHaveAttribute( 'aria-hidden', 'false' );
+		await expect( closeButton ).toBeFocused();
+
+		// Releasing over the close button must not press it either.
+		await page.keyboard.up( key );
+		await expect( overlay ).toHaveAttribute( 'aria-hidden', 'false' );
+
+		// A new press on the close button still closes.
+		await page.keyboard.press( key );
+		await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
+	} );
+}
+
+test( 'Key repeat: holding Enter on the close button does not reopen after closing', async ( {
+	page,
+} ) => {
+	const overlay = overlayFor( page, 'demo-group-same' );
+	const trigger = triggerFor( page, 'demo-group-same' );
+
+	await trigger.click();
+	await expect( overlay.locator( '.reformbox-close' ) ).toBeFocused();
+
+	for ( let press = 1; press <= 6; press++ ) {
+		await page.keyboard.down( 'Enter' );
+	}
+
+	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
+	await expect( trigger ).toBeFocused();
+
+	await page.keyboard.up( 'Enter' );
+	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
+} );
+
+test( 'Focus return: closing a trigger taller than the viewport does not move the scroll position', async ( {
+	page,
+} ) => {
+	const overlay = overlayFor( page, 'demo-group-same' );
+	const trigger = triggerFor( page, 'demo-group-same' );
+
+	// Taller than the viewport, with its top 1000px scrolled out of view.
+	const before = await trigger.evaluate( ( element ) => {
+		element.style.minHeight = '1500px';
+		const top = element.getBoundingClientRect().top + window.scrollY;
+		window.scrollTo( { top: top + 1000, behavior: 'instant' } );
+		const rect = element.getBoundingClientRect();
+		return { scrollY: window.scrollY, top: rect.top, left: rect.left };
+	} );
+	expect( before.top ).toBeLessThan( -900 );
+
+	// locator.click() would first scroll the trigger's centre into view.
+	await page.mouse.click( before.left + 10, 100 );
+	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'false' );
+
+	await page.keyboard.press( 'Escape' );
+	await expect( overlay ).toHaveAttribute( 'aria-hidden', 'true' );
+	await expect( trigger ).toBeFocused();
+
+	// Let any scroll the focus call started settle before reading.
+	const after = await page.evaluate(
+		() =>
+			new Promise( ( resolve ) =>
+				window.requestAnimationFrame( () =>
+					window.requestAnimationFrame( () =>
+						resolve( window.scrollY )
+					)
+				)
+			)
+	);
+	expect( after ).toBe( before.scrollY );
+} );
+
+test.describe( 'scrim opacity', () => {
 	test.use( { reducedMotion: 'reduce' } );
 
 	const scrimStyles = async ( page, id ) =>
@@ -265,7 +393,7 @@ test.describe( 'scrim の不透明度', () => {
 		}, id );
 
 	for ( const id of [ 'demo-group-same', 'demo-video' ] ) {
-		test( `${ id }: 不透明度が rgba の alpha 側だけで決まる`, async ( {
+		test( `${ id }: opacity comes from the rgba alpha alone`, async ( {
 			page,
 		} ) => {
 			await triggerFor( page, id ).click();
@@ -281,19 +409,20 @@ test.describe( 'scrim の不透明度', () => {
 			 * opaque background at `opacity: .9` lands on the same 0.9 as the
 			 * default setting. The invariant is where the opacity comes from.
 			 */
-			expect( styles.alpha, 'rgba の alpha が設定値である' ).toBe( 0.9 );
-			expect( styles.opacity, '要素の opacity は 1 に固定' ).toBe( 1 );
+			expect( styles.alpha, 'rgba alpha is the configured value' ).toBe(
+				0.9
+			);
+			expect( styles.opacity, 'element opacity stays at 1' ).toBe( 1 );
 		} );
 	}
 } );
 
 /*
- * RB-40 / RB-41. getComputedStyle reports the cursor value, not the glyph the
- * browser draws for `auto`, so these pin the contract: which elements get which
- * keyword. Hovering first and reading the element under the pointer measures
+ * getComputedStyle reports the cursor value, not the glyph the browser draws
+ * for `auto`, so these pin the contract: which elements get which keyword. Hovering first and reading the element under the pointer measures
  * what the visitor actually points at, children included.
  */
-test.describe( 'カーソル', () => {
+test.describe( 'cursor', () => {
 	const cursorUnderPointer = async ( page, locator ) => {
 		await locator.hover();
 		const box = await locator.boundingBox();
@@ -309,7 +438,7 @@ test.describe( 'カーソル', () => {
 		'demo-group-split',
 		'demo-paragraph',
 	] ) {
-		test( `${ id }: content を開くトリガーは pointer`, async ( {
+		test( `${ id }: a trigger that opens content shows pointer`, async ( {
 			page,
 		} ) => {
 			expect(
@@ -318,13 +447,13 @@ test.describe( 'カーソル', () => {
 		} );
 	}
 
-	test( 'Video: ポスターのトリガーは zoom-in のまま', async ( { page } ) => {
+	test( 'Video: the poster trigger keeps zoom-in', async ( { page } ) => {
 		expect(
 			await cursorUnderPointer( page, triggerFor( page, 'demo-video' ) )
 		).toBe( 'zoom-in' );
 	} );
 
-	test( 'core/image: コアの画像ライトボックスは zoom-in のまま', async ( {
+	test( "core/image: core's image lightbox keeps zoom-in", async ( {
 		page,
 	} ) => {
 		const image = page
@@ -345,7 +474,7 @@ test.describe( 'カーソル', () => {
 	};
 
 	for ( const id of [ 'demo-group-same', 'demo-video' ] ) {
-		test( `${ id }: 閉じない中身は zoom-out を継がず、背景だけが zoom-out`, async ( {
+		test( `${ id }: content that does not close shows no zoom-out, only the background does`, async ( {
 			page,
 		} ) => {
 			const overlay = overlayFor( page, id );
@@ -376,7 +505,7 @@ test.describe( 'カーソル', () => {
 		} );
 	}
 
-	test( 'オーバーレイクリックで閉じない設定では、背景も zoom-out にしない', async ( {
+	test( 'with close on overlay click off, the background shows no zoom-out either', async ( {
 		page,
 	} ) => {
 		const overlay = overlayFor( page, 'demo-group-same' );
@@ -422,7 +551,7 @@ test.describe( 'カーソル', () => {
 	 * and can be printed after this plugin's stylesheet. WordPress 7.1 does not
 	 * ship it yet, so append the rule after everything else.
 	 */
-	test( 'コアの後発 CSS が同じコンテナに cursor を当てても auto を保つ', async ( {
+	test( "stays auto even when core's later CSS sets a cursor on the same container", async ( {
 		page,
 	} ) => {
 		const overlay = overlayFor( page, 'demo-group-same' );

@@ -30,6 +30,18 @@
  *                                     rounded toward the worst case:
  *                                     ReformBox white at 35, core #020202 at
  *                                     42.
+ * - reformbox-e2e-empty=1              Empty the output of every block that has
+ *                                     ReformBox enabled before the plugin's
+ *                                     filters run, as core's block visibility
+ *                                     or another plugin can. Enabled videos
+ *                                     also get a poster attribute, so the
+ *                                     poster check alone does not stop them.
+ * - reformbox-e2e-disable-group=late  Switch ReformBox off on every Group just
+ *                                     before it renders, as another plugin can
+ *                                     through render_block_data at a later
+ *                                     priority than the default.
+ * - reformbox-e2e-disable-group=last  The same at the last possible priority,
+ *                                     registered after every plugin's filters.
  *
  * @package ReformBox
  */
@@ -46,6 +58,47 @@ if ( isset( $_GET['reformbox-e2e-theme'] ) && 'classic' === $_GET['reformbox-e2e
 
 if ( isset( $_GET['reformbox-e2e-late-styles'] ) && 'footer' === $_GET['reformbox-e2e-late-styles'] ) {
 	add_filter( 'wp_should_output_buffer_template_for_enhancement', '__return_false' );
+}
+
+if ( isset( $_GET['reformbox-e2e-empty'] ) ) {
+	add_filter(
+		'render_block_data',
+		static function ( $parsed_block ) {
+			if ( 'core/video' === $parsed_block['blockName'] && ! empty( $parsed_block['attrs']['reformboxEnabled'] ) ) {
+				$parsed_block['attrs']['poster'] = '/wp-includes/images/w-logo-blue.png';
+			}
+			return $parsed_block;
+		}
+	);
+	// render_block runs before the render_block_{name} filters the plugin uses.
+	add_filter(
+		'render_block',
+		static function ( $block_content, $block ) {
+			return empty( $block['attrs']['reformboxEnabled'] ) ? $block_content : '';
+		},
+		10,
+		2
+	);
+}
+
+if ( isset( $_GET['reformbox-e2e-disable-group'] ) ) {
+	$reformbox_e2e_priority = 'last' === $_GET['reformbox-e2e-disable-group'] ? PHP_INT_MAX : 20;
+	// Must-use plugins load first; wait, so that this comes after filters of the same priority.
+	add_action(
+		'wp_loaded',
+		static function () use ( $reformbox_e2e_priority ) {
+			add_filter(
+				'render_block_data',
+				static function ( $parsed_block ) {
+					if ( 'core/group' === $parsed_block['blockName'] ) {
+						$parsed_block['attrs']['reformboxEnabled'] = false;
+					}
+					return $parsed_block;
+				},
+				$reformbox_e2e_priority
+			);
+		}
+	);
 }
 
 $reformbox_e2e_overlays = array(
