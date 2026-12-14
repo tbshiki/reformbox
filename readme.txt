@@ -80,6 +80,9 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 
 = 0.3.8 =
 * A split Group that contains only child Groups set to `Modal` no longer shows their content in the page. The page shows an "Open details" button that opens it in the lightbox, and the editor points out that there is nothing to preview
+* When another plugin puts something else in the place of a split Group, such as a notice for members only, that is now shown. Before, the Group's content was shown in spite of it
+* A split Group no longer shows its `Modal` content in the page when another plugin adds something around the Group, such as a style or script tag
+* In themes without a theme.json, a split Group keeps the inner container that WordPress adds to Groups
 
 = 0.3.7 =
 * Now requires WordPress 6.6 or later. The block editor panel has depended on a script that WordPress only ships from 6.6, so on 6.4 and 6.5 the ReformBox settings never appeared in the editor

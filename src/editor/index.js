@@ -86,7 +86,7 @@ function getGroupSlotFromAttributes( attributes = {} ) {
 /**
  * Which slot of a split Group gets no content, if any.
  *
- * Mirrors build_split_group_content() in PHP: a child Group without a slot
+ * Mirrors render_split_slots() in PHP: a child Group without a slot
  * counts for both, and a child that is not a Group counts as Preview.
  *
  * @param {Object[]} innerBlocks Direct children of the split Group.
