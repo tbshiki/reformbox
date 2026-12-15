@@ -1,13 +1,13 @@
 const { test, expect } = require( '@playwright/test' );
-const { createPost, group, paragraph } = require( './utils' );
+const { comment, createPost, group, paragraph } = require( './utils' );
 
 /**
- * Split mode when another plugin has changed the Group's HTML.
- *
- * The Preview goes into the Group's wrapper in the page, and the Modal content
- * into a copy of it in the dialog. What others add around the wrapper, or put
- * in its place, must not mix the two up. The cases are in
+ * Lightboxes when another plugin has changed a block's HTML. The cases are in
  * fixtures/reformbox-e2e.php.
+ *
+ * In split mode the Preview goes into the Group's wrapper in the page, and the
+ * Modal content into a copy of it in the dialog. What others add around the
+ * wrapper, or put in its place, must not mix the two up.
  */
 
 const ID = 'rb82';
@@ -54,6 +54,7 @@ test.beforeEach( async ( { page } ) => {
 for ( const { around, added } of [
 	{ around: 'comment', added: '<!-- added -->' },
 	{ around: 'style', added: '<style>.added{}</style>' },
+	{ around: 'hidden', added: 'window.hidden = true' },
 	{ around: 'script', added: 'window.added = ' },
 	{ around: 'before', added: '<div class="added">' },
 	{ around: 'trimmed', added: '<div class="added">' },
@@ -211,3 +212,98 @@ test( 'In a classic theme the wrapper has the same structure as without a lightb
 		)
 	).toEqual( control );
 } );
+
+const IMAGE = '/wp-includes/images/w-logo-blue.png';
+const video = ( attrs ) =>
+	`${ comment(
+		'video',
+		attrs
+	) }\n<figure class="wp-block-video"><video controls poster="${ IMAGE }" src="/reformbox-e2e.mp4"></video></figure>\n<!-- /wp:video -->`;
+
+// What is not shown cannot be clicked: the block must stay the trigger.
+for ( const around of [ 'style', 'hidden' ] ) {
+	test( `A lightbox opens when another plugin puts something unseen before the block (${ around })`, async ( {
+		page,
+	} ) => {
+		await page.route( '**/*.mp4', ( route ) => route.abort() );
+		const post = await createPost(
+			page,
+			group(
+				{ reformboxEnabled: true, reformboxId: 'rb83-group' },
+				paragraph( 'group' )
+			) +
+				paragraph( 'paragraph', {
+					reformboxEnabled: true,
+					reformboxId: 'rb83-paragraph',
+				} ) +
+				video( { reformboxEnabled: true, reformboxId: 'rb83-video' } )
+		);
+
+		for ( const theme of [ 'block', 'classic' ] ) {
+			await open( page, post, {
+				'reformbox-e2e-around': around,
+				...( theme === 'classic' && {
+					'reformbox-e2e-theme': 'classic',
+				} ),
+			} );
+
+			for ( const { id, block } of [
+				{ id: 'rb83-group', block: 'div.wp-block-group' },
+				{ id: 'rb83-paragraph', block: 'p' },
+				// The trigger stands in for the video and keeps its classes.
+				{ id: 'rb83-video', block: 'figure.wp-block-video' },
+			] ) {
+				const opener = page.locator(
+					`${ block }[data-reformbox-trigger="${ id }"]`
+				);
+				const dialog = page.locator( `#${ id }` );
+				if ( id === 'rb83-video' ) {
+					// This video loads when opened, not one in a <template> before it.
+					await expect(
+						dialog.locator( 'video[data-reformbox-video="true"]' )
+					).toHaveAttribute( 'preload', 'none' );
+				}
+				await expect( opener ).toBeVisible();
+				await opener.click();
+				await expect( dialog ).toHaveAttribute(
+					'aria-hidden',
+					'false'
+				);
+				await page.keyboard.press( 'Escape' );
+				await expect( opener ).toBeFocused();
+				await expect( dialog ).toHaveAttribute( 'aria-hidden', 'true' );
+			}
+		}
+	} );
+}
+
+// The poster must not stand in for whatever replaced the video.
+for ( const around of [ 'notice', 'notice-data', 'notice-template' ] ) {
+	test( `A video that another plugin replaced stays replaced (${ around })`, async ( {
+		page,
+	} ) => {
+		// Set in the block comment, as hand-written markup can.
+		const post = await createPost(
+			page,
+			video( {
+				reformboxEnabled: true,
+				reformboxId: 'rb84',
+				poster: IMAGE,
+			} )
+		);
+		const html = await open( page, post, {
+			'reformbox-e2e-around': around,
+		} );
+
+		expect( count( html, '>Members only<' ) ).toBe( 1 );
+		expect( html ).not.toContain( IMAGE );
+		await expect( page.locator( '.reformbox-overlay' ) ).toHaveCount( 0 );
+		await expect( page.locator( '[data-reformbox-trigger]' ) ).toHaveCount(
+			0
+		);
+		await expect( page.locator( '#reformbox-view-css' ) ).toHaveCount( 0 );
+		await expect(
+			page.locator( 'script[src*="/reformbox/build/view.js"]' )
+		).toHaveCount( 0 );
+	} );
+}

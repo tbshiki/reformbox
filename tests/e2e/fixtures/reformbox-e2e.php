@@ -42,9 +42,10 @@
  *                                     priority than the default.
  * - reformbox-e2e-disable-group=last  The same at the last possible priority,
  *                                     registered after every plugin's filters.
- * - reformbox-e2e-around=<case>       Change the HTML of every enabled Group, as
- *                                     another plugin can: add something before or
- *                                     after it, wrap it, or replace it. See
+ * - reformbox-e2e-around=<case>       Change the HTML of every enabled Group,
+ *                                     paragraph and video, as another plugin
+ *                                     can: add something before or after it,
+ *                                     wrap it, or replace it. See
  *                                     $reformbox_e2e_around for the cases. Also
  *                                     hides Groups without any text, so a Group
  *                                     must not look empty on the way.
@@ -110,38 +111,55 @@ if ( isset( $_GET['reformbox-e2e-disable-group'] ) ) {
 }
 
 $reformbox_e2e_around = array(
-	'comment' => static function ( $html ) {
+	'comment'         => static function ( $html ) {
 		return '<!-- added -->' . $html;
 	},
-	'style'   => static function ( $html ) {
+	'style'           => static function ( $html ) {
 		return '<style>.added{}</style>' . $html;
 	},
-	'script'  => static function ( $html ) {
+	// Everything that is not shown. The last two have tags inside, a video too,
+	// and one template holds another, so that what follows the inner one is
+	// still inside the outer one.
+	'hidden'          => static function ( $html ) {
+		return '<script>window.hidden = true;</script>'
+			// phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet -- Markup another plugin can add.
+			. '<link rel="stylesheet" href="data:text/css,.added{}">'
+			. '<meta itemprop="added" content="added">'
+			. '<template><template><div class="added">added</div></template>'
+			. '<video class="added" src="/reformbox-e2e.mp4" autoplay muted></video><div class="added">added</div></template>'
+			. '<noscript><div class="added">added</div></noscript>'
+			. $html;
+	},
+	'script'          => static function ( $html ) {
 		return $html . '<script>window.added = ( window.added || 0 ) + 1;</script>';
 	},
-	'before'  => static function ( $html ) {
+	'before'          => static function ( $html ) {
 		return '<div class="added">added</div>' . $html;
 	},
-	'after'   => static function ( $html ) {
+	'after'           => static function ( $html ) {
 		return $html . '<div class="added">added</div>';
 	},
-	'wrapper' => static function ( $html ) {
+	'wrapper'         => static function ( $html ) {
 		return '<div class="added">' . $html . '</div>';
 	},
 	// Nothing between the two tags, not even the line break core leaves there.
-	'trimmed' => static function ( $html ) {
+	'trimmed'         => static function ( $html ) {
 		return '<div class="added">added</div>' . trim( $html );
 	},
 	// Out of the element it is in, for example to span the window.
-	'escape'  => static function ( $html ) {
+	'escape'          => static function ( $html ) {
 		return '</div>' . $html . '<div class="added">';
 	},
 	// Around the content, inside the wrapper.
-	'inside'  => static function ( $html ) {
+	'inside'          => static function ( $html ) {
 		return preg_replace( '#^(\s*<div\b[^>]*>)(.*)(</div>\s*)$#s', '$1<section class="added">$2</section>$3', $html );
 	},
-	'notice'  => static function () {
+	'notice'          => static function () {
 		return '<p class="added">Members only</p>';
+	},
+	// With a video that is not shown, for example one for a script to copy.
+	'notice-template' => static function () {
+		return '<template><video src="/reformbox-e2e.mp4"></video></template><p class="added">Members only</p>';
 	},
 );
 if ( isset( $_GET['reformbox-e2e-around'] ) && is_string( $_GET['reformbox-e2e-around'] ) && isset( $reformbox_e2e_around[ $_GET['reformbox-e2e-around'] ] ) ) {
@@ -149,7 +167,7 @@ if ( isset( $_GET['reformbox-e2e-around'] ) && is_string( $_GET['reformbox-e2e-a
 	add_filter(
 		'render_block',
 		static function ( $block_content, $block ) use ( $reformbox_e2e_change ) {
-			return 'core/group' === $block['blockName'] && ! empty( $block['attrs']['reformboxEnabled'] )
+			return in_array( $block['blockName'], array( 'core/group', 'core/paragraph', 'core/video' ), true ) && ! empty( $block['attrs']['reformboxEnabled'] )
 				? $reformbox_e2e_change( $block_content )
 				: $block_content;
 		},
@@ -168,7 +186,7 @@ if ( isset( $_GET['reformbox-e2e-around'] ) && 'notice-data' === $_GET['reformbo
 	add_filter(
 		'render_block_data',
 		static function ( $parsed_block ) {
-			if ( 'core/group' === $parsed_block['blockName'] && ! empty( $parsed_block['attrs']['reformboxEnabled'] ) ) {
+			if ( in_array( $parsed_block['blockName'], array( 'core/group', 'core/video' ), true ) && ! empty( $parsed_block['attrs']['reformboxEnabled'] ) ) {
 				$parsed_block['innerContent'] = array( '<p class="added">Members only</p>' );
 			}
 			return $parsed_block;

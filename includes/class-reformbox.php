@@ -583,7 +583,66 @@ class ReformBox {
 	}
 
 	/**
-	 * Add a trigger data-attribute to the first tag in block HTML.
+	 * Move to the next tag that shows on the page.
+	 *
+	 * Other plugins can put a `<style>`, a `<script>` and the like before a block.
+	 * Nobody can click them, so they cannot be the trigger, and they say nothing
+	 * about the block. Comments and closing tags are skipped as by next_tag().
+	 *
+	 * @param WP_HTML_Tag_Processor $processor Processor over block HTML.
+	 * @return bool Whether such a tag was found.
+	 */
+	private function next_shown_tag( $processor ) {
+		while ( $processor->next_tag() ) {
+			$tag = $processor->get_tag();
+
+			// The HTML API reads the tags inside these, so skip to the matching end.
+			if ( 'NOSCRIPT' === $tag || 'TEMPLATE' === $tag ) {
+				$depth = 1;
+				while (
+					$depth > 0
+					&& $processor->next_tag(
+						array(
+							'tag_name'    => $tag,
+							'tag_closers' => 'visit',
+						)
+					)
+				) {
+					$depth += $processor->is_tag_closer() ? -1 : 1;
+				}
+				continue;
+			}
+
+			// The HTML API skips what is inside a <script> or a <style>.
+			if ( ! in_array( $tag, array( 'LINK', 'META', 'SCRIPT', 'STYLE' ), true ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Move to the next video that shows on the page.
+	 *
+	 * One in a `<template>` or a `<noscript>` that another plugin added is not the
+	 * block's: see next_shown_tag().
+	 *
+	 * @param WP_HTML_Tag_Processor $processor Processor over block HTML.
+	 * @return bool Whether such a video was found.
+	 */
+	private function next_shown_video( $processor ) {
+		while ( $this->next_shown_tag( $processor ) ) {
+			if ( 'VIDEO' === $processor->get_tag() ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Add a trigger data-attribute to the first tag that shows in block HTML.
 	 *
 	 * @param string $html      Block HTML.
 	 * @param string $target_id Target lightbox ID.
@@ -591,7 +650,7 @@ class ReformBox {
 	 */
 	private function add_trigger_attribute( $html, $target_id ) {
 		$processor = new WP_HTML_Tag_Processor( $html );
-		if ( ! $processor->next_tag() ) {
+		if ( ! $this->next_shown_tag( $processor ) ) {
 			return $html;
 		}
 
@@ -642,7 +701,7 @@ class ReformBox {
 	 */
 	private function get_video_trigger_wrapper( $block_content ) {
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( ! $processor->next_tag() ) {
+		if ( ! $this->next_shown_tag( $processor ) ) {
 			return array(
 				'tag'   => 'div',
 				'class' => '',
@@ -689,7 +748,7 @@ class ReformBox {
 		}
 
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( $processor->next_tag( 'video' ) ) {
+		if ( $this->next_shown_video( $processor ) ) {
 			return (string) $processor->get_attribute( 'poster' );
 		}
 
@@ -731,7 +790,7 @@ class ReformBox {
 	 */
 	private function prepare_video_lightbox_content( $block_content ) {
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( ! $processor->next_tag( 'video' ) ) {
+		if ( ! $this->next_shown_video( $processor ) ) {
 			return $block_content;
 		}
 
@@ -952,6 +1011,15 @@ class ReformBox {
 	 */
 	public function render_video_block( $block_content, $block ) {
 		if ( ! empty( $block['attrs']['reformboxEnabled'] ) && ! $this->is_empty_output( $block_content ) ) {
+			/*
+			 * Without a video another plugin has put something else in its place,
+			 * for example a notice for members only. A poster from the attributes
+			 * must not show instead.
+			 */
+			if ( ! $this->next_shown_video( new WP_HTML_Tag_Processor( $block_content ) ) ) {
+				return $block_content;
+			}
+
 			if ( '' === $this->get_video_poster_url( $block_content, $block['attrs'] ?? array() ) ) {
 				return $block_content;
 			}
