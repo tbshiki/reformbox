@@ -337,56 +337,69 @@ test( 'A caption with a template in it keeps the rest of the page', async ( {
 } );
 
 // A video another plugin keeps hidden in front of the block stays hidden in the
-// dialog, which takes its size from the block's own video.
-test( 'A video another plugin keeps hidden stays hidden in the dialog', async ( {
-	page,
-} ) => {
-	const requested = [];
-	await page.route( '**/*.mp4', ( route ) => {
-		requested.push( new URL( route.request().url() ).pathname );
-		return route.abort();
-	} );
-	const post = await createPost(
+// dialog, which takes its size from the block's own video. Hidden until found,
+// the browser keeps a box for it, which must not push the block's video down.
+for ( const around of [ 'hidden-sibling', 'until-found' ] ) {
+	test( `A video another plugin keeps hidden stays hidden in the dialog (${ around })`, async ( {
 		page,
-		video( { reformboxEnabled: true, reformboxId: 'rb88' } )
-	);
-	await open( page, post, { 'reformbox-e2e-around': 'hidden-sibling' } );
-
-	const opener = page.locator(
-		'figure.wp-block-video[data-reformbox-trigger="rb88"]'
-	);
-	const dialog = page.locator( '#rb88' );
-	const hidden = dialog.locator( 'video.added' );
-	const own = dialog.locator( 'video[data-reformbox-video="true"]' );
-	// Only their sizes tell the two apart, and no video file gives one here.
-	for ( const [ media, width, height ] of [
-		[ hidden, 1600, 200 ],
-		[ own, 320, 180 ],
-	] ) {
-		await media.evaluate(
-			( element, size ) => {
-				Object.defineProperty( element, 'videoWidth', {
-					value: size[ 0 ],
-				} );
-				Object.defineProperty( element, 'videoHeight', {
-					value: size[ 1 ],
-				} );
-			},
-			[ width, height ]
+	} ) => {
+		const requested = [];
+		await page.route( '**/*.mp4', ( route ) => {
+			requested.push( new URL( route.request().url() ).pathname );
+			return route.abort();
+		} );
+		const post = await createPost(
+			page,
+			video( { reformboxEnabled: true, reformboxId: 'rb88' } )
 		);
-	}
-	await expect( own ).toHaveAttribute( 'preload', 'none' );
-	expect( requested ).not.toContain( '/reformbox-e2e.mp4' );
+		// Measured once open, not while it zooms in.
+		await page.emulateMedia( { reducedMotion: 'reduce' } );
+		await open( page, post, { 'reformbox-e2e-around': around } );
 
-	await opener.click();
-	await expect( dialog ).toHaveAttribute( 'aria-hidden', 'false' );
-	await expect( hidden ).toBeHidden();
-	await expect( own ).toBeVisible();
-	const box = await own.boundingBox();
-	expect( box.width / box.height ).toBeCloseTo( 320 / 180, 1 );
-	await page.keyboard.press( 'Escape' );
-	await expect( opener ).toBeFocused();
-} );
+		const opener = page.locator(
+			'figure.wp-block-video[data-reformbox-trigger="rb88"]'
+		);
+		const dialog = page.locator( '#rb88' );
+		const hidden = dialog.locator( 'video.added' );
+		const own = dialog.locator( 'video[data-reformbox-video="true"]' );
+		// Only their sizes tell the two apart, and no video file gives one here.
+		for ( const [ media, width, height ] of [
+			[ hidden, 1600, 200 ],
+			[ own, 320, 180 ],
+		] ) {
+			await media.evaluate(
+				( element, size ) => {
+					Object.defineProperty( element, 'videoWidth', {
+						value: size[ 0 ],
+					} );
+					Object.defineProperty( element, 'videoHeight', {
+						value: size[ 1 ],
+					} );
+				},
+				[ width, height ]
+			);
+		}
+		await expect( own ).toHaveAttribute( 'preload', 'none' );
+		expect( requested ).not.toContain( '/reformbox-e2e.mp4' );
+
+		await opener.click();
+		await expect( dialog ).toHaveAttribute( 'aria-hidden', 'false' );
+		await expect( hidden ).toBeHidden();
+		await expect( own ).toBeVisible();
+		const box = await own.boundingBox();
+		expect( box.width / box.height ).toBeCloseTo( 320 / 180, 1 );
+		// Nothing above it: the video fills the frame from its top edge.
+		const frame = await dialog
+			.locator( '.reformbox-lightbox-container' )
+			.boundingBox();
+		expect( Math.abs( box.y - frame.y ) ).toBeLessThan( 1 );
+		expect( box.y + box.height ).toBeLessThanOrEqual(
+			frame.y + frame.height + 1
+		);
+		await page.keyboard.press( 'Escape' );
+		await expect( opener ).toBeFocused();
+	} );
+}
 
 // The same goes for a Group's dialog, which has a copy of its content: what is
 // hidden in the page stays hidden there.

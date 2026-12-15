@@ -229,6 +229,15 @@
 	width: var(--wp--lightbox-image-width) !important;
 }
 
+/* The media dialog shows the block's own video. Whatever else the copy holds
+   with the hidden attribute takes no room, as the server counts it as not
+   shown. `hidden="until-found"` alone would keep the element's box, and the
+   size above or the line it sits on would push the video out of the frame;
+   nothing in a dialog's copy is meant to be found by the page search. */
+.reformbox-overlay--media .reformbox-content [hidden] {
+	display: none;
+}
+
 /* ------------------------------------------------------------------
  * Animations
  * ----------------------------------------------------------------*/

@@ -148,6 +148,10 @@ $reformbox_e2e_around = array(
 	'hidden-sibling'  => static function ( $html ) {
 		return '<video class="added" hidden autoplay muted src="/reformbox-e2e-hidden.mp4"></video>' . $html;
 	},
+	// The same, hidden until found: the browser keeps its box.
+	'until-found'     => static function ( $html ) {
+		return '<video class="added" hidden="until-found" autoplay muted src="/reformbox-e2e-hidden.mp4"></video>' . $html;
+	},
 	// The block hidden, and what to show instead after it.
 	'gate'            => static function ( $html ) {
 		$tags = new WP_HTML_Tag_Processor( $html );
