@@ -442,6 +442,26 @@ class ReformBox {
 	}
 
 	/**
+	 * Create a tag processor that tells where the current tag is in the HTML.
+	 *
+	 * @param string $html HTML to process.
+	 * @return WP_HTML_Tag_Processor With get_tag_span(), which returns a WP_HTML_Span.
+	 */
+	private function create_span_processor( $html ) {
+		return new class( $html ) extends WP_HTML_Tag_Processor {
+			/**
+			 * Where the current tag is in the HTML.
+			 *
+			 * @return WP_HTML_Span
+			 */
+			public function get_tag_span() {
+				$this->set_bookmark( 'tag' );
+				return $this->bookmarks['tag'];
+			}
+		};
+	}
+
+	/**
 	 * Get what surrounds the content of a split Group.
 	 *
 	 * @param string $block_content Rendered Group HTML.
@@ -459,17 +479,7 @@ class ReformBox {
 		}
 
 		$html = substr( $block_content, 0, $start );
-		$tags = new class( $html ) extends WP_HTML_Tag_Processor {
-			/**
-			 * Where the current tag is in the HTML.
-			 *
-			 * @return WP_HTML_Span
-			 */
-			public function get_tag_span() {
-				$this->set_bookmark( 'tag' );
-				return $this->bookmarks['tag'];
-			}
-		};
+		$tags = $this->create_span_processor( $html );
 
 		// The wrapper is the last Group tag before the content.
 		$wrapper_start = 0;
@@ -583,15 +593,137 @@ class ReformBox {
 	}
 
 	/**
-	 * Add a trigger data-attribute to the first tag in block HTML.
+	 * Whether the opening tag the processor is on shows nothing on the page. If so,
+	 * move the processor past what is inside it.
+	 *
+	 * Other plugins can put a `<style>`, a `<script>` and the like before a block,
+	 * or something with the `hidden` attribute, such as a video they hid. Nobody can
+	 * click them, so they cannot be the trigger, and they say nothing about the block.
+	 * Elements hidden by CSS, even in a `style` attribute, still count as shown.
+	 *
+	 * @param WP_HTML_Tag_Processor $processor   Processor on an opening tag.
+	 * @param bool                  $skip_hidden Whether the `hidden` attribute counts.
+	 * @return bool
+	 */
+	private function skip_unshown_tag( $processor, $skip_hidden = true ) {
+		$tag = (string) $processor->get_tag();
+		if ( in_array( $tag, array( 'LINK', 'META', 'SCRIPT', 'STYLE' ), true ) ) {
+			return true;
+		}
+
+		if (
+			'NOSCRIPT' !== $tag
+			&& 'TEMPLATE' !== $tag
+			&& ! ( $skip_hidden && null !== $processor->get_attribute( 'hidden' ) )
+		) {
+			return false;
+		}
+
+		/*
+		 * Only an <svg/> or a <math/> closes itself: the browser ignores the slash
+		 * in an HTML tag, such as <template/>.
+		 */
+		$closes_itself = in_array( $tag, array( 'MATH', 'SVG' ), true );
+
+		/*
+		 * Nothing inside to skip: a <br> or an <img> has no end tag, and the HTML
+		 * API reads an <iframe> or a <textarea> as one tag with what is inside.
+		 */
+		if (
+			WP_HTML_Processor::is_void( $tag )
+			|| in_array( $tag, array( 'IFRAME', 'NOEMBED', 'NOFRAMES', 'TEXTAREA', 'TITLE', 'XMP' ), true )
+			|| ( $closes_itself && $processor->has_self_closing_flag() )
+		) {
+			return true;
+		}
+
+		// The HTML API reads the tags inside, so skip to the matching end.
+		$processor->set_bookmark( 'reformbox-unshown' );
+		$depth = 1;
+		while (
+			$depth > 0
+			&& $processor->next_tag(
+				array(
+					'tag_name'    => $tag,
+					'tag_closers' => 'visit',
+				)
+			)
+		) {
+			if ( $processor->is_tag_closer() ) {
+				--$depth;
+			} elseif ( ! ( $closes_itself && $processor->has_self_closing_flag() ) ) {
+				++$depth;
+			}
+		}
+
+		/*
+		 * Without its end tag, as a <p> can be, only the tag is skipped. A
+		 * <template> or a <noscript> needs one, and the browser puts all that
+		 * follows inside it.
+		 */
+		if ( $depth > 0 && 'NOSCRIPT' !== $tag && 'TEMPLATE' !== $tag ) {
+			$processor->seek( 'reformbox-unshown' );
+		}
+		$processor->release_bookmark( 'reformbox-unshown' );
+
+		return true;
+	}
+
+	/**
+	 * Move to the next tag that shows on the page: see skip_unshown_tag().
+	 *
+	 * Comments and closing tags are skipped as by next_tag().
+	 *
+	 * @param WP_HTML_Tag_Processor $processor   Processor over block HTML.
+	 * @param bool                  $skip_hidden Whether the `hidden` attribute counts.
+	 * @return bool Whether such a tag was found.
+	 */
+	private function next_shown_tag( $processor, $skip_hidden = true ) {
+		while ( $processor->next_tag() ) {
+			if ( ! $this->skip_unshown_tag( $processor, $skip_hidden ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Move to the next video that shows on the page.
+	 *
+	 * One in a `<template>` or a `<noscript>` that another plugin added is not the
+	 * block's, nor one it hid with the `hidden` attribute: see skip_unshown_tag().
+	 * Here the attribute counts, as the trigger of a video is built anew: what the
+	 * plugin added after the video is only in the dialog.
+	 *
+	 * @param WP_HTML_Tag_Processor $processor Processor over block HTML.
+	 * @return bool Whether such a video was found.
+	 */
+	private function next_shown_video( $processor ) {
+		while ( $this->next_shown_tag( $processor ) ) {
+			if ( 'VIDEO' === $processor->get_tag() ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Add a trigger data-attribute to the first tag that shows in block HTML.
 	 *
 	 * @param string $html      Block HTML.
 	 * @param string $target_id Target lightbox ID.
 	 * @return string Modified HTML.
 	 */
 	private function add_trigger_attribute( $html, $target_id ) {
+		/*
+		 * The hidden attribute does not count: another plugin can hide the block
+		 * and add something after it, such as a link to log in, which must not
+		 * become the trigger. Which tag is the block's own is not known here.
+		 */
 		$processor = new WP_HTML_Tag_Processor( $html );
-		if ( ! $processor->next_tag() ) {
+		if ( ! $this->next_shown_tag( $processor, false ) ) {
 			return $html;
 		}
 
@@ -642,7 +774,7 @@ class ReformBox {
 	 */
 	private function get_video_trigger_wrapper( $block_content ) {
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( ! $processor->next_tag() ) {
+		if ( ! $this->next_shown_tag( $processor ) ) {
 			return array(
 				'tag'   => 'div',
 				'class' => '',
@@ -663,14 +795,67 @@ class ReformBox {
 	}
 
 	/**
-	 * Extract the figcaption HTML from a block, when present.
+	 * Extract the caption of the video that shows, when it has one.
 	 *
-	 * @param string $block_content Original block HTML.
-	 * @return string
+	 * Core puts it after the video, in the same figure. One in a `<template>` that
+	 * another plugin added is not the video's: see skip_unshown_tag().
+	 *
+	 * @param string $block_content Original video block HTML.
+	 * @return string The figcaption element.
 	 */
 	private function get_figcaption_html( $block_content ) {
-		if ( preg_match( '/<figcaption\b[^>]*>.*?<\/figcaption>/is', $block_content, $matches ) ) {
-			return $matches[0];
+		$tags = $this->create_span_processor( $block_content );
+		if ( ! $this->next_shown_video( $tags ) ) {
+			return '';
+		}
+
+		// Figures inside the video's figure, which ends at depth 0.
+		$depth = 0;
+		while ( $tags->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag = $tags->get_tag();
+			if ( $tags->is_tag_closer() ) {
+				if ( 'FIGURE' === $tag ) {
+					if ( 0 === $depth ) {
+						return '';
+					}
+					--$depth;
+				}
+				continue;
+			}
+
+			if ( $this->skip_unshown_tag( $tags ) ) {
+				continue;
+			}
+
+			if ( 'FIGURE' === $tag ) {
+				++$depth;
+			} elseif ( 'FIGCAPTION' === $tag && 0 === $depth ) {
+				$start = $tags->get_tag_span()->start;
+
+				/*
+				 * Captions inside the caption, which ends at depth 0. A template's
+				 * or noscript's content is skipped whole: an end tag in it does not
+				 * close the caption in the browser. Without the caption's own end
+				 * tag nothing is taken, as the part up to another one could leave
+				 * an element such as a template open after the poster and hide the
+				 * rest of the page.
+				 */
+				$captions = 0;
+				while ( $tags->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+					if ( ! $tags->is_tag_closer() ) {
+						if ( ! $this->skip_unshown_tag( $tags, false ) && 'FIGCAPTION' === $tags->get_tag() ) {
+							++$captions;
+						}
+					} elseif ( 'FIGCAPTION' === $tags->get_tag() ) {
+						if ( 0 === $captions ) {
+							$end = $tags->get_tag_span();
+							return substr( $block_content, $start, $end->start + $end->length - $start );
+						}
+						--$captions;
+					}
+				}
+				return '';
+			}
 		}
 
 		return '';
@@ -689,7 +874,7 @@ class ReformBox {
 		}
 
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( $processor->next_tag( 'video' ) ) {
+		if ( $this->next_shown_video( $processor ) ) {
 			return (string) $processor->get_attribute( 'poster' );
 		}
 
@@ -731,7 +916,7 @@ class ReformBox {
 	 */
 	private function prepare_video_lightbox_content( $block_content ) {
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( ! $processor->next_tag( 'video' ) ) {
+		if ( ! $this->next_shown_video( $processor ) ) {
 			return $block_content;
 		}
 
@@ -952,6 +1137,15 @@ class ReformBox {
 	 */
 	public function render_video_block( $block_content, $block ) {
 		if ( ! empty( $block['attrs']['reformboxEnabled'] ) && ! $this->is_empty_output( $block_content ) ) {
+			/*
+			 * Without a video another plugin has put something else in its place,
+			 * for example a notice for members only. A poster from the attributes
+			 * must not show instead.
+			 */
+			if ( ! $this->next_shown_video( new WP_HTML_Tag_Processor( $block_content ) ) ) {
+				return $block_content;
+			}
+
 			if ( '' === $this->get_video_poster_url( $block_content, $block['attrs'] ?? array() ) ) {
 				return $block_content;
 			}
