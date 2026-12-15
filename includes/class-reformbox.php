@@ -831,17 +831,27 @@ class ReformBox {
 				++$depth;
 			} elseif ( 'FIGCAPTION' === $tag && 0 === $depth ) {
 				$start = $tags->get_tag_span()->start;
-				while (
-					$tags->next_tag(
-						array(
-							'tag_name'    => 'FIGCAPTION',
-							'tag_closers' => 'visit',
-						)
-					)
-				) {
-					if ( $tags->is_tag_closer() ) {
-						$end = $tags->get_tag_span();
-						return substr( $block_content, $start, $end->start + $end->length - $start );
+
+				/*
+				 * Captions inside the caption, which ends at depth 0. A template's
+				 * or noscript's content is skipped whole: an end tag in it does not
+				 * close the caption in the browser. Without the caption's own end
+				 * tag nothing is taken, as the part up to another one could leave
+				 * an element such as a template open after the poster and hide the
+				 * rest of the page.
+				 */
+				$captions = 0;
+				while ( $tags->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+					if ( ! $tags->is_tag_closer() ) {
+						if ( ! $this->skip_unshown_tag( $tags, false ) && 'FIGCAPTION' === $tags->get_tag() ) {
+							++$captions;
+						}
+					} elseif ( 'FIGCAPTION' === $tags->get_tag() ) {
+						if ( 0 === $captions ) {
+							$end = $tags->get_tag_span();
+							return substr( $block_content, $start, $end->start + $end->length - $start );
+						}
+						--$captions;
 					}
 				}
 				return '';

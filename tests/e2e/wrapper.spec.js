@@ -301,6 +301,124 @@ for ( const around of [ 'style', 'hidden', 'hidden-video' ] ) {
 	} );
 }
 
+// A caption can hold a figure with a caption of its own, and a template with
+// one and an end tag the browser ignores there: the poster gets the whole
+// caption, and what follows the video stays out of the poster and in sight.
+test( 'A caption with a template in it keeps the rest of the page', async ( {
+	page,
+} ) => {
+	await page.route( '**/*.mp4', ( route ) => route.abort() );
+	const post = await createPost(
+		page,
+		video(
+			{ reformboxEnabled: true, reformboxId: 'rb89' },
+			'start<figure><figcaption>shown</figcaption></figure><template><figure><figcaption>inner</figcaption></figure></figcaption></template>end'
+		) + paragraph( 'after the video' )
+	);
+	await open( page, post, {} );
+
+	const opener = page.locator(
+		'figure.wp-block-video[data-reformbox-trigger="rb89"]'
+	);
+	await expect( opener.locator( ':scope > figcaption' ) ).toHaveText(
+		'startshownend'
+	);
+	await expect( opener.getByText( 'after the video' ) ).toHaveCount( 0 );
+	await expect(
+		page.getByText( 'after the video', { exact: true } )
+	).toBeVisible();
+	await opener.click();
+	await expect( page.locator( '#rb89' ) ).toHaveAttribute(
+		'aria-hidden',
+		'false'
+	);
+	await page.keyboard.press( 'Escape' );
+	await expect( opener ).toBeFocused();
+} );
+
+// A video another plugin keeps hidden in front of the block stays hidden in the
+// dialog, which takes its size from the block's own video.
+test( 'A video another plugin keeps hidden stays hidden in the dialog', async ( {
+	page,
+} ) => {
+	const requested = [];
+	await page.route( '**/*.mp4', ( route ) => {
+		requested.push( new URL( route.request().url() ).pathname );
+		return route.abort();
+	} );
+	const post = await createPost(
+		page,
+		video( { reformboxEnabled: true, reformboxId: 'rb88' } )
+	);
+	await open( page, post, { 'reformbox-e2e-around': 'hidden-sibling' } );
+
+	const opener = page.locator(
+		'figure.wp-block-video[data-reformbox-trigger="rb88"]'
+	);
+	const dialog = page.locator( '#rb88' );
+	const hidden = dialog.locator( 'video.added' );
+	const own = dialog.locator( 'video[data-reformbox-video="true"]' );
+	// Only their sizes tell the two apart, and no video file gives one here.
+	for ( const [ media, width, height ] of [
+		[ hidden, 1600, 200 ],
+		[ own, 320, 180 ],
+	] ) {
+		await media.evaluate(
+			( element, size ) => {
+				Object.defineProperty( element, 'videoWidth', {
+					value: size[ 0 ],
+				} );
+				Object.defineProperty( element, 'videoHeight', {
+					value: size[ 1 ],
+				} );
+			},
+			[ width, height ]
+		);
+	}
+	await expect( own ).toHaveAttribute( 'preload', 'none' );
+	expect( requested ).not.toContain( '/reformbox-e2e.mp4' );
+
+	await opener.click();
+	await expect( dialog ).toHaveAttribute( 'aria-hidden', 'false' );
+	await expect( hidden ).toBeHidden();
+	await expect( own ).toBeVisible();
+	const box = await own.boundingBox();
+	expect( box.width / box.height ).toBeCloseTo( 320 / 180, 1 );
+	await page.keyboard.press( 'Escape' );
+	await expect( opener ).toBeFocused();
+} );
+
+// The same goes for a Group's dialog, which has a copy of its content: what is
+// hidden in the page stays hidden there.
+test( 'Hidden media in a Group stays hidden in its dialog', async ( {
+	page,
+} ) => {
+	await page.route( '**/*.mp4', ( route ) => route.abort() );
+	const post = await createPost(
+		page,
+		group(
+			{ reformboxEnabled: true, reformboxId: 'rb88-group' },
+			paragraph( 'group text' ) +
+				`<img hidden src="${ IMAGE }" alt="">` +
+				'<video hidden controls src="/reformbox-e2e.mp4"></video>'
+		)
+	);
+	await open( page, post, {} );
+
+	const opener = page.locator( '[data-reformbox-trigger="rb88-group"]' );
+	const dialog = page.locator( '#rb88-group' );
+	await opener.click();
+	await expect( dialog ).toHaveAttribute( 'aria-hidden', 'false' );
+	await expect(
+		dialog.getByText( 'group text', { exact: true } )
+	).toBeVisible();
+	for ( const tag of [ 'img', 'video' ] ) {
+		await expect( dialog.locator( `${ tag }[hidden]` ) ).toBeHidden();
+	}
+	await page.keyboard.press( 'Escape' );
+	await expect( opener ).toBeFocused();
+} );
+
 // A plugin that hides the block can show something else after it, such as a link
 // to log in: that keeps working, and a hidden video gets no lightbox.
 test( 'What another plugin shows in place of a hidden block keeps working', async ( {

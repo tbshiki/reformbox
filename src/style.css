@@ -156,8 +156,11 @@
 	margin: 0;
 }
 
-.reformbox-content img,
-.reformbox-content video {
+/* An element with the hidden attribute keeps the browser's display: none, as
+   in the page: another plugin can keep a video hidden next to the block's own.
+   `:where()` leaves the selectors as specific as before. */
+.reformbox-content img:where(:not([hidden])),
+.reformbox-content video:where(:not([hidden])) {
 	display: block;
 	height: auto;
 	max-width: 100%;

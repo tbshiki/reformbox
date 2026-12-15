@@ -245,9 +245,18 @@ import './style.css';
 		return 80;
 	}
 
+	/*
+	 * The video the server marked as the block's own comes first: another
+	 * plugin can put other media in front of it, such as a hidden video.
+	 */
 	function getPrimaryMedia( overlay ) {
-		return overlay.querySelector(
-			'.reformbox-content img, .reformbox-content video'
+		return (
+			overlay.querySelector(
+				'.reformbox-content video[data-reformbox-video="true"]'
+			) ||
+			overlay.querySelector(
+				'.reformbox-content img:not([hidden]), .reformbox-content video:not([hidden])'
+			)
 		);
 	}
 

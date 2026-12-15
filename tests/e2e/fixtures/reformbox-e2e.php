@@ -144,6 +144,10 @@ $reformbox_e2e_around = array(
 			. preg_replace( '#</video>#', '</video><figcaption hidden>hidden caption</figcaption>', $html, 1 )
 			. '<figure class="added"><figcaption>caption after</figcaption></figure>';
 	},
+	// A video another plugin keeps hidden, in front of the block.
+	'hidden-sibling'  => static function ( $html ) {
+		return '<video class="added" hidden autoplay muted src="/reformbox-e2e-hidden.mp4"></video>' . $html;
+	},
 	// The block hidden, and what to show instead after it.
 	'gate'            => static function ( $html ) {
 		$tags = new WP_HTML_Tag_Processor( $html );
