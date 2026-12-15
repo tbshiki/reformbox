@@ -85,6 +85,7 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * In themes without a theme.json, a split Group keeps the inner container that WordPress adds to Groups
 * When another plugin adds a style or script tag in front of a Group or paragraph, its lightbox now opens. Before, nothing in the page opened it. A video in the same case keeps its block's classes, such as its alignment
 * When another plugin puts something else in the place of a video, such as a notice for members only, only that is shown, also when the plugin keeps the video in the page with the hidden attribute. Before, some videos still showed their poster image
+* A video caption that contains a figure with its own caption, or a template tag with one, is now shown in full under the poster. Before, it was cut short, which could hide the rest of the page
 
 = 0.3.7 =
 * Now requires WordPress 6.6 or later. The block editor panel has depended on a script that WordPress only ships from 6.6, so on 6.4 and 6.5 the ReformBox settings never appeared in the editor
