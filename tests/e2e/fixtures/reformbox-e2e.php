@@ -117,24 +117,49 @@ $reformbox_e2e_around = array(
 	'style'           => static function ( $html ) {
 		return '<style>.added{}</style>' . $html;
 	},
-	// Everything that is not shown. The last two have tags inside, a video too,
-	// and one template holds another, so that what follows the inner one is
-	// still inside the outer one.
+	// Everything that is not shown. The last two have tags inside, a video with a
+	// caption too, and one template holds another, so that what follows the inner
+	// one is still inside the outer one.
 	'hidden'          => static function ( $html ) {
 		return '<script>window.hidden = true;</script>'
 			// phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet -- Markup another plugin can add.
 			. '<link rel="stylesheet" href="data:text/css,.added{}">'
 			. '<meta itemprop="added" content="added">'
 			. '<template><template><div class="added">added</div></template>'
-			. '<video class="added" src="/reformbox-e2e.mp4" autoplay muted></video><div class="added">added</div></template>'
+			. '<figure><video class="added" src="/reformbox-e2e.mp4" autoplay muted></video><figcaption>template caption</figcaption></figure>'
+			. '<div class="added">added</div></template>'
 			. '<noscript><div class="added">added</div></noscript>'
 			. $html;
+	},
+	// For a video only: elements with the hidden attribute, before it and in its
+	// figure, and a figure after it. The <p> leaves its end out, a <br> has none,
+	// a <textarea> is read as one tag, and a <div> holds another, with a video
+	// and a caption.
+	'hidden-video'    => static function ( $html ) {
+		return '<p hidden>added'
+			. '<br hidden>'
+			. '<textarea hidden><video src="/reformbox-e2e.mp4"></video></textarea>'
+			. '<div class="added" hidden><div>added</div>'
+			. '<figure><video class="added" src="/reformbox-e2e.mp4" autoplay muted></video><figcaption>hidden caption</figcaption></figure></div>'
+			. preg_replace( '#</video>#', '</video><figcaption hidden>hidden caption</figcaption>', $html, 1 )
+			. '<figure class="added"><figcaption>caption after</figcaption></figure>';
+	},
+	// The block hidden, and what to show instead after it.
+	'gate'            => static function ( $html ) {
+		$tags = new WP_HTML_Tag_Processor( $html );
+		$tags->next_tag();
+		$tags->set_attribute( 'hidden', true );
+		return $tags->get_updated_html() . '<a class="added" href="#log-in">Log in</a>';
 	},
 	'script'          => static function ( $html ) {
 		return $html . '<script>window.added = ( window.added || 0 ) + 1;</script>';
 	},
 	'before'          => static function ( $html ) {
 		return '<div class="added">added</div>' . $html;
+	},
+	// Hidden until a script shows it.
+	'tab'             => static function ( $html ) {
+		return '<div class="added" hidden>' . $html . '</div>';
 	},
 	'after'           => static function ( $html ) {
 		return $html . '<div class="added">added</div>';
@@ -160,6 +185,9 @@ $reformbox_e2e_around = array(
 	// With a video that is not shown, for example one for a script to copy.
 	'notice-template' => static function () {
 		return '<template><video src="/reformbox-e2e.mp4"></video></template><p class="added">Members only</p>';
+	},
+	'notice-hidden'   => static function () {
+		return '<video hidden src="/reformbox-e2e.mp4"></video><p class="added">Members only</p>';
 	},
 );
 if ( isset( $_GET['reformbox-e2e-around'] ) && is_string( $_GET['reformbox-e2e-around'] ) && isset( $reformbox_e2e_around[ $_GET['reformbox-e2e-around'] ] ) ) {

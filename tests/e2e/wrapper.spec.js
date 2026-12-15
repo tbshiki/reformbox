@@ -214,14 +214,18 @@ test( 'In a classic theme the wrapper has the same structure as without a lightb
 } );
 
 const IMAGE = '/wp-includes/images/w-logo-blue.png';
-const video = ( attrs ) =>
+const video = ( attrs, caption = '' ) =>
 	`${ comment(
 		'video',
 		attrs
-	) }\n<figure class="wp-block-video"><video controls poster="${ IMAGE }" src="/reformbox-e2e.mp4"></video></figure>\n<!-- /wp:video -->`;
+	) }\n<figure class="wp-block-video"><video controls poster="${ IMAGE }" src="/reformbox-e2e.mp4"></video>${
+		caption &&
+		`<figcaption class="wp-element-caption">${ caption }</figcaption>`
+	}</figure>\n<!-- /wp:video -->`;
 
-// What is not shown cannot be clicked: the block must stay the trigger.
-for ( const around of [ 'style', 'hidden' ] ) {
+// What is not shown cannot be clicked: the block must stay the trigger. The
+// hidden attribute counts for a video only: see the tests after this one.
+for ( const around of [ 'style', 'hidden', 'hidden-video' ] ) {
 	test( `A lightbox opens when another plugin puts something unseen before the block (${ around })`, async ( {
 		page,
 	} ) => {
@@ -236,7 +240,11 @@ for ( const around of [ 'style', 'hidden' ] ) {
 					reformboxEnabled: true,
 					reformboxId: 'rb83-paragraph',
 				} ) +
-				video( { reformboxEnabled: true, reformboxId: 'rb83-video' } )
+				video( { reformboxEnabled: true, reformboxId: 'rb83-video' } ) +
+				video(
+					{ reformboxEnabled: true, reformboxId: 'rb83-caption' },
+					'real caption'
+				)
 		);
 
 		for ( const theme of [ 'block', 'classic' ] ) {
@@ -247,21 +255,37 @@ for ( const around of [ 'style', 'hidden' ] ) {
 				} ),
 			} );
 
-			for ( const { id, block } of [
+			for ( const { id, block, caption } of [
 				{ id: 'rb83-group', block: 'div.wp-block-group' },
 				{ id: 'rb83-paragraph', block: 'p' },
 				// The trigger stands in for the video and keeps its classes.
-				{ id: 'rb83-video', block: 'figure.wp-block-video' },
-			] ) {
+				{
+					id: 'rb83-video',
+					block: 'figure.wp-block-video',
+					caption: [],
+				},
+				{
+					id: 'rb83-caption',
+					block: 'figure.wp-block-video',
+					caption: [ 'real caption' ],
+				},
+			].filter(
+				// Only the videos have a caption to check.
+				( entry ) => around !== 'hidden-video' || 'caption' in entry
+			) ) {
 				const opener = page.locator(
 					`${ block }[data-reformbox-trigger="${ id }"]`
 				);
 				const dialog = page.locator( `#${ id }` );
-				if ( id === 'rb83-video' ) {
+				if ( caption ) {
 					// This video loads when opened, not one in a <template> before it.
 					await expect(
 						dialog.locator( 'video[data-reformbox-video="true"]' )
 					).toHaveAttribute( 'preload', 'none' );
+					// Its own caption goes with the poster, and only that.
+					await expect( opener.locator( 'figcaption' ) ).toHaveText(
+						caption
+					);
 				}
 				await expect( opener ).toBeVisible();
 				await opener.click();
@@ -277,8 +301,101 @@ for ( const around of [ 'style', 'hidden' ] ) {
 	} );
 }
 
+// A plugin that hides the block can show something else after it, such as a link
+// to log in: that keeps working, and a hidden video gets no lightbox.
+test( 'What another plugin shows in place of a hidden block keeps working', async ( {
+	page,
+} ) => {
+	await page.route( '**/*.mp4', ( route ) => route.abort() );
+	const post = await createPost(
+		page,
+		group(
+			{ reformboxEnabled: true, reformboxId: 'rb87-gate-group' },
+			paragraph( 'group' )
+		) +
+			paragraph( 'paragraph', {
+				reformboxEnabled: true,
+				reformboxId: 'rb87-gate-paragraph',
+			} ) +
+			video( { reformboxEnabled: true, reformboxId: 'rb87-gate-video' } )
+	);
+	await open( page, post, { 'reformbox-e2e-around': 'gate' } );
+
+	await expect( page.locator( '#rb87-gate-video' ) ).toHaveCount( 0 );
+	const links = page.locator( 'a.added:not(.reformbox-overlay *)' );
+	await expect( links ).toHaveCount( 3 );
+	for ( const link of await links.all() ) {
+		expect(
+			await link.getAttribute( 'data-reformbox-trigger' )
+		).toBeNull();
+	}
+	await links.first().click();
+	await expect( page ).toHaveURL( /#log-in$/ );
+	for ( const id of [ 'rb87-gate-group', 'rb87-gate-paragraph' ] ) {
+		await expect( page.locator( `#${ id }` ) ).toHaveAttribute(
+			'aria-hidden',
+			'true'
+		);
+	}
+} );
+
+// For a Group or a paragraph the hidden attribute does not count, so the first
+// tag stays the trigger, for when a script shows it.
+test( 'A lightbox opens once another plugin shows what it hid', async ( {
+	page,
+} ) => {
+	await page.route( '**/*.mp4', ( route ) => route.abort() );
+	const post = await createPost(
+		page,
+		group(
+			{ reformboxEnabled: true, reformboxId: 'rb87-group' },
+			paragraph( 'group' )
+		) +
+			paragraph( 'paragraph', {
+				reformboxEnabled: true,
+				reformboxId: 'rb87-paragraph',
+			} ) +
+			video( { reformboxEnabled: true, reformboxId: 'rb87-video' } )
+	);
+	await open( page, post, { 'reformbox-e2e-around': 'tab' } );
+
+	// No hidden video stands in for the block: it plays in the page once shown.
+	await expect( page.locator( '#rb87-video' ) ).toHaveCount( 0 );
+	/*
+	 * The dialog has a copy of what is hidden. A script that shows only the one
+	 * in the page leaves the dialog empty: shown here by class, so both.
+	 */
+	await page
+		.locator( '.added[hidden]' )
+		.evaluateAll( ( tabs ) =>
+			tabs.forEach( ( tab ) => tab.removeAttribute( 'hidden' ) )
+		);
+	await expect( page.locator( 'figure.wp-block-video video' ) ).toBeVisible();
+
+	for ( const [ id, text ] of [
+		[ 'rb87-group', 'group' ],
+		[ 'rb87-paragraph', 'paragraph' ],
+	] ) {
+		const opener = page.locator(
+			`div.added[data-reformbox-trigger="${ id }"]`
+		);
+		const dialog = page.locator( `#${ id }` );
+		await expect( opener ).toBeVisible();
+		await opener.click();
+		await expect( dialog ).toHaveAttribute( 'aria-hidden', 'false' );
+		await expect( dialog.getByText( text, { exact: true } ) ).toBeVisible();
+		await page.keyboard.press( 'Escape' );
+		await expect( opener ).toBeFocused();
+	}
+} );
+
 // The poster must not stand in for whatever replaced the video.
-for ( const around of [ 'notice', 'notice-data', 'notice-template' ] ) {
+for ( const around of [
+	'notice',
+	'notice-data',
+	'notice-template',
+	'notice-hidden',
+] ) {
 	test( `A video that another plugin replaced stays replaced (${ around })`, async ( {
 		page,
 	} ) => {
