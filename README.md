@@ -83,7 +83,7 @@ When a parent Group already has ReformBox enabled, nested blocks follow the pare
 
 Global overlay background color and opacity are configured in **WordPress Admin -> Settings -> ReformBox**.
 Once the background differs from the default, the close button turns white or black when that keeps at least 3:1 contrast whatever page shows through the background. On a faint or mid-tone background, where neither can, it has the theme's `contrast` color, or a dark gray if the theme has none. On the default background, it is black.
-The card of Group and paragraph lightboxes has the theme's background (a color, a gradient, or both) and text color if the theme sets them in its `theme.json` or its styles. Otherwise the card is white.
+The card of Group and paragraph lightboxes has the background (a color, a gradient, or both) and the text color that the theme sets in its `theme.json` or its styles. If the text would be hard to read there, such as on a site with a dark background and its content in white boxes, the card is white or near black instead. If the theme sets no text color, the card is white.
 You can also open the same screen from **Plugins -> ReformBox -> Settings**.
 
 ## Requirements
@@ -245,6 +245,12 @@ Override these classes in your theme:
 The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .reformbox-lightbox-container`, so that core's image lightbox styles cannot override it. To change it, use a selector at least that specific.
 
 To change the color of the close button, set `--reformbox-close-color` instead of `color`, such as `.reformbox-close { --reformbox-close-color: #fff; }`.
+
+To change the background of the card of Group and paragraph lightboxes, set `background` instead of `background-color`, which a gradient of the theme would cover:
+
+```css
+.reformbox-overlay[data-reformbox-dialog-type="content"] .reformbox-content { background: #fff; }
+```
 
 ## Changelog
 

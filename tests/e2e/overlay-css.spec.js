@@ -14,7 +14,8 @@ const { test, expect } = require( '@playwright/test' );
  * tests/e2e/fixtures/reformbox-e2e.php.
  *
  * The card of a dialog takes its colors from the theme instead, and those are in
- * the markup: the same fixture gives the theme a dark background with light text.
+ * the markup: the same fixture gives the theme a dark background with light text,
+ * and colors that do not go together, where the card is white or near black.
  */
 
 const REFORMBOX_RULE = '.reformbox-overlay .scrim{';
@@ -69,6 +70,13 @@ const THEME_BACKGROUND = 'rgb(16, 32, 48)';
 const THEME_TEXT = 'rgb(240, 224, 208)';
 const THEME_CONTRAST = 'rgb(208, 240, 224)';
 const DARK_TEXT = 'rgb(17, 34, 51)';
+const BOXED_TEXT = 'rgb(17, 17, 17)';
+const LIGHT_TEXT = 'rgb(238, 238, 238)';
+const NEAR_BLACK = 'rgb(17, 17, 17)';
+/*
+ * `gradient` is whether the page has one: true if the card has it too, 'page'
+ * if not. The card has the theme's color only where the text can be read on it.
+ */
 const CARD_COLORS = {
 	dark: { card: THEME_BACKGROUND, text: THEME_TEXT },
 	plain: { card: THEME_BACKGROUND, text: THEME_TEXT },
@@ -76,15 +84,42 @@ const CARD_COLORS = {
 	'no-text': { card: WHITE },
 	ref: { card: WHITE },
 	// The gradient is what the page shows, and the text goes with it.
-	gradient: { card: THEME_BACKGROUND, text: DARK_TEXT, gradient: true },
+	gradient: { card: WHITE, text: DARK_TEXT, gradient: true },
 	'gradient-only': { card: WHITE, text: DARK_TEXT, gradient: true },
-	'gradient-shorthand': {
+	'gradient-shorthand': { card: WHITE, text: DARK_TEXT, gradient: true },
+	'gradient-ref': { card: WHITE, text: DARK_TEXT },
+	'gradient-71': { card: WHITE, text: DARK_TEXT, gradient: true },
+};
+// Without a theme.json, these would only repeat the above.
+const BLOCK_THEME_CARD_COLORS = {
+	...CARD_COLORS,
+	'gradient-ref-color': { card: THEME_BACKGROUND, text: THEME_TEXT },
+	boxed: { card: WHITE, text: BOXED_TEXT },
+	'boxed-gradient': { card: WHITE, text: BOXED_TEXT, gradient: 'page' },
+	transparent: { card: WHITE, text: BOXED_TEXT },
+	'half-transparent': { card: WHITE, text: BOXED_TEXT },
+	'light-on-light': { card: NEAR_BLACK, text: LIGHT_TEXT },
+	'text-only': { card: NEAR_BLACK, text: LIGHT_TEXT },
+	'gradient-through-text': {
+		card: WHITE,
+		text: 'rgb(119, 119, 119)',
+		gradient: 'page',
+	},
+	pale: {
+		card: 'rgb(255, 254, 253)',
+		text: 'rgb(153, 153, 153)',
+		contrast: 2,
+	},
+	'gradient-translucent': {
 		card: THEME_BACKGROUND,
-		text: DARK_TEXT,
+		text: THEME_TEXT,
 		gradient: true,
 	},
-	'gradient-ref': { card: WHITE },
-	'gradient-71': { card: THEME_BACKGROUND, text: DARK_TEXT, gradient: true },
+	unknown: {
+		card: 'oklch(0.3 0.1 260)',
+		text: BOXED_TEXT,
+		contrast: null,
+	},
 };
 
 // The rules that color the buttons (see get_overlay_css()).
@@ -157,12 +192,45 @@ const dialogColors = ( page ) =>
 				return {
 					card: styles( '.reformbox-content' ).backgroundColor,
 					cardImage: styles( '.reformbox-content' ).backgroundImage,
+					cardOrigin: styles( '.reformbox-content' ).backgroundOrigin,
 					text: styles( '.reformbox-content' ).color,
 					scrim: styles( '.scrim' ).backgroundColor,
 					iconFill: styles( '.reformbox-close svg path' ).fill,
 				};
 			} )
 		);
+
+// The lowest contrast of the text with the colors that the card is painted in.
+const lowestContrast = ( { card, cardImage, text } ) => {
+	const parse = ( color ) => color.match( /[\d.]+/g ).map( Number );
+	const below = parse( card );
+	const luminance = ( [ red, green, blue, alpha = 1 ] ) =>
+		[ red, green, blue ]
+			.map( ( channel, index ) => {
+				const value =
+					( alpha * channel + ( 1 - alpha ) * below[ index ] ) / 255;
+				return value <= 0.04045
+					? value / 12.92
+					: ( ( value + 0.055 ) / 1.055 ) ** 2.4;
+			} )
+			.reduce(
+				( sum, channel, index ) =>
+					sum + channel * [ 0.2126, 0.7152, 0.0722 ][ index ],
+				0
+			);
+	const textLuminance = luminance( parse( text ) );
+	return Math.min(
+		...( cardImage.match( /rgba?\([^)]*\)/g ) || [ card ] ).map(
+			( color ) => {
+				const pair = [ textLuminance, luminance( parse( color ) ) ];
+				return (
+					( Math.max( ...pair ) + 0.05 ) /
+					( Math.min( ...pair ) + 0.05 )
+				);
+			}
+		)
+	);
+};
 
 const scrimStyles = ( page, selector ) =>
 	page.locator( selector ).evaluateAll( ( scrims ) =>
@@ -397,7 +465,9 @@ for ( const theme of THEMES ) {
 			} );
 		}
 
-		for ( const [ colors, expected ] of Object.entries( CARD_COLORS ) ) {
+		for ( const [ colors, expected ] of Object.entries(
+			theme.classic ? CARD_COLORS : BLOCK_THEME_CARD_COLORS
+		) ) {
 			test( `with default settings, the dialog can be read and closed (theme colors: ${ colors })`, async ( {
 				page,
 			} ) => {
@@ -419,9 +489,19 @@ for ( const theme of THEMES ) {
 				const dialogs = await dialogColors( page );
 				expect( dialogs.length ).toBeGreaterThanOrEqual( 2 );
 				for ( const dialog of dialogs ) {
+					const { contrast = 3 } = expected;
+					if ( contrast && ! theme.classic ) {
+						expect( lowestContrast( dialog ) ).toBeGreaterThan(
+							contrast
+						);
+					}
 					expect( dialog.cardImage ).toBe(
-						theme.classic ? 'none' : pageImage
+						! theme.classic && expected.gradient === true
+							? pageImage
+							: 'none'
 					);
+					// Otherwise its other end shows under the border.
+					expect( dialog.cardOrigin ).toBe( 'border-box' );
 					expect( dialog.iconFill ).toBe( BLACK );
 					expect( dialog.scrim ).toBe( 'rgba(255, 255, 255, 0.9)' );
 					expect( dialog.card ).toBe(

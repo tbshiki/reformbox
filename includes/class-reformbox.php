@@ -690,43 +690,67 @@ class ReformBox {
 	 * light text of a dark theme cannot be read. Core's image lightbox takes its
 	 * colors from the same place, and prints them in the markup too.
 	 *
-	 * Both or neither: one of them alone can be as hard to read. Without them, such
-	 * as in a theme without a theme.json, the card stays white.
-	 *
-	 * On the page, a background gradient covers the background color, which need not
-	 * go with the text then. So the card gets the gradient too, over the color.
+	 * The theme's background need not go with that text: the content can be in
+	 * white boxes on a dark page, and a gradient can cover the background color. So
+	 * the card has the color, and the gradient over it, only if the text can be read
+	 * there, and is white or near black otherwise. Without a text color, such as in
+	 * a theme without a theme.json, it stays white.
 	 *
 	 * @return string Escaped attribute with a space in front, or ''.
 	 */
 	private function get_dialog_style() {
-		if ( null === $this->dialog_style_cache ) {
-			$styles = wp_theme_has_theme_json() ? wp_get_global_styles() : array();
-			$text   = $styles['color']['text'] ?? '';
+		if ( null !== $this->dialog_style_cache ) {
+			return $this->dialog_style_cache;
+		}
+		$this->dialog_style_cache = '';
 
-			// WP 7.1+ also has gradients in `background`, and prints those over the others.
-			$gradient = $styles['background']['gradient'] ?? '';
-			if ( empty( $gradient ) ) {
-				$gradient = $styles['color']['gradient'] ?? '';
-			}
-			$values = array_filter(
-				array(
-					'gradient'   => $gradient,
-					'background' => $styles['color']['background'] ?? '',
-				)
-			);
+		$styles = wp_theme_has_theme_json() ? wp_get_global_styles() : array();
+		$text   = $styles['color']['text'] ?? '';
 
-			$has_both        = $values && '' !== $text;
-			$values['color'] = $text;
+		// Not a string when it refers to another value in the theme.json.
+		if ( ! is_string( $text ) || '' === $text ) {
+			return '';
+		}
 
-			$style = '';
-			// Not a string when it refers to another value in the theme.json.
-			if ( $has_both && array_filter( $values, 'is_string' ) === $values ) {
-				foreach ( $values as $name => $value ) {
-					$style .= "--reformbox-dialog-{$name}:{$value};";
+		// WP 7.1+ also has gradients in `background`, and prints those over the others.
+		$gradient = $styles['background']['gradient'] ?? '';
+		if ( empty( $gradient ) ) {
+			$gradient = $styles['color']['gradient'] ?? '';
+		}
+
+		$variables  = $this->get_theme_variables();
+		$text_color = $this->get_css_colors( $text, $variables )[0] ?? null;
+		$background = '#111111';
+		$below      = array( 17, 17, 17, 1 );
+		$contrast   = 3;
+
+		// 2:1 will do if nothing has 3:1: pale text on white can be the design of the
+		// site, and its card should not turn black.
+		foreach ( array( 3, 2 ) as $min_contrast ) {
+			foreach ( array( $styles['color']['background'] ?? '', '#ffffff' ) as $candidate ) {
+				if ( empty( $candidate ) || ! is_string( $candidate ) ) {
+					continue;
+				}
+				$colors = $this->get_css_colors( $candidate, $variables );
+				if ( $this->is_readable( $text_color, $colors, $min_contrast ) ) {
+					$background = $candidate;
+					$below      = $colors[0] ?? null;
+					$contrast   = $min_contrast;
+					break 2;
 				}
 			}
-			$this->dialog_style_cache = '' === $style ? '' : sprintf( ' style="%s"', esc_attr( $style ) );
 		}
+
+		$style = '';
+		if (
+			! empty( $gradient ) && is_string( $gradient )
+			&& $this->is_readable( $text_color, $this->get_css_colors( $gradient, $variables ), $contrast, $below )
+		) {
+			$style = "--reformbox-dialog-gradient:{$gradient};";
+		}
+		$style .= "--reformbox-dialog-background:{$background};--reformbox-dialog-color:{$text};";
+
+		$this->dialog_style_cache = sprintf( ' style="%s"', esc_attr( $style ) );
 
 		return $this->dialog_style_cache;
 	}
@@ -1719,6 +1743,133 @@ class ReformBox {
 	 */
 	private function get_contrast_ratio( $first, $second ) {
 		return ( max( $first, $second ) + 0.05 ) / ( min( $first, $second ) + 0.05 );
+	}
+
+	/**
+	 * Whether text can be read on a background, as far as the colors are known.
+	 *
+	 * @param array|null $text         Color of the text, or null if unknown.
+	 * @param array[]    $background   Color of the background, or those of a gradient.
+	 * @param float      $min_contrast Contrast ratio that is enough.
+	 * @param array|null $below        Opaque color below the background. If unknown,
+	 *                                 the background must not let it show through.
+	 * @return bool
+	 */
+	private function is_readable( $text, $background, $min_contrast, $below = null ) {
+		$sides = array();
+
+		foreach ( $background as $color ) {
+			if ( $color[3] < 1 ) {
+				if ( null === $below ) {
+					return false;
+				}
+				$color = $this->blend_colors( $color, $below );
+			}
+			if ( null === $text ) {
+				continue;
+			}
+
+			$luminance      = $this->get_relative_luminance( $color );
+			$text_luminance = $this->get_relative_luminance( $this->blend_colors( $text, $color ) );
+			if ( $this->get_contrast_ratio( $text_luminance, $luminance ) < $min_contrast ) {
+				return false;
+			}
+			$sides[ $text_luminance > $luminance ? 'lighter' : 'darker' ] = true;
+		}
+
+		// On the way from a darker to a lighter color, a gradient is as light as the text.
+		return count( $sides ) < 2;
+	}
+
+	/**
+	 * Blend a color over an opaque one.
+	 *
+	 * @param array<int|float> $color Red, green and blue, 0 to 255, and alpha, 0 to 1.
+	 * @param array<int|float> $below The same for the opaque color.
+	 * @return array<int|float> The same for the result.
+	 */
+	private function blend_colors( $color, $below ) {
+		$blended = array();
+
+		for ( $index = 0; $index < 3; $index++ ) {
+			$blended[] = $color[3] * $color[ $index ] + ( 1 - $color[3] ) * $below[ $index ];
+		}
+		$blended[] = 1;
+
+		return $blended;
+	}
+
+	/**
+	 * Get the values of the theme's CSS variables, such as its color presets.
+	 *
+	 * @return array<string,string> Values by `var(--name)`.
+	 */
+	private function get_theme_variables() {
+		$variables = array();
+
+		preg_match_all( '/(--wp--[\w-]+):([^;}]+)/', wp_get_global_stylesheet( array( 'variables' ) ), $matches, PREG_SET_ORDER );
+		foreach ( $matches as $match ) {
+			// Those of the page come first. A block can have others for itself.
+			$variables += array( "var({$match[1]})" => trim( $match[2] ) );
+		}
+
+		return $variables;
+	}
+
+	/**
+	 * Find the colors in a CSS value, such as a color or a gradient.
+	 *
+	 * Only hex colors, rgb() and a few names are known. Others, such as oklch(), are
+	 * left out.
+	 *
+	 * @param string               $value     CSS value.
+	 * @param array<string,string> $variables See get_theme_variables().
+	 * @return array[] Red, green and blue, 0 to 255, and alpha, 0 to 1, of each color.
+	 */
+	private function get_css_colors( $value, $variables ) {
+		$names = array(
+			'black'       => '#000',
+			'transparent' => '#0000',
+			'white'       => '#fff',
+		);
+
+		// A preset can refer to others. Core's `resolve-variables` does not follow
+		// those, and loses colors where there is no space between two variables.
+		for ( $depth = 0; $depth < 3; $depth++ ) {
+			$value = strtr( $value, $variables );
+		}
+
+		// Leave out other functions with all they hold: `color-mix(in srgb, #000, #fff)`.
+		$value = preg_replace( '/(?<![\w-])(?!rgba?\(|[a-z-]+-gradient\()[a-z][\w-]*(\((?:[^()]++|(?1))*\))/i', '', $value );
+
+		preg_match_all(
+			'/(?<![\w-])(?:#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})|rgba?\((?:[\s,\/]*[\d.]++%?){3,4}\s*\)|' . implode( '|', array_keys( $names ) ) . ')(?![\w-])/i',
+			(string) $value,
+			$matches
+		);
+
+		$colors = array();
+		foreach ( $matches[0] as $color ) {
+			$color    = $names[ strtolower( $color ) ] ?? $color;
+			$channels = array();
+
+			// Both add an opaque alpha at the end, which is one too many if there is an alpha.
+			if ( '#' === $color[0] ) {
+				$hex      = substr( $color, 1 );
+				$hex      = strlen( $hex ) < 5 ? preg_replace( '/./', '$0$0', $hex ) : $hex;
+				$channels = array_map( 'hexdec', str_split( $hex . 'ff', 2 ) );
+
+				$channels[3] /= 255;
+			} else {
+				preg_match_all( '/([\d.]+)(%?)/', $color . ' 1', $numbers, PREG_SET_ORDER );
+				foreach ( $numbers as $index => $number ) {
+					$channels[] = (float) $number[1] * ( '%' === $number[2] ? ( $index < 3 ? 2.55 : 0.01 ) : 1 );
+				}
+			}
+			$colors[] = array_slice( $channels, 0, 4 );
+		}
+
+		return $colors;
 	}
 
 	/**

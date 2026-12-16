@@ -328,11 +328,66 @@ $reformbox_e2e_colors = array(
 		'gradient'   => array( 'ref' => 'styles.blocks.core/button.color.gradient' ),
 		'text'       => '#112233',
 	),
+	// The same with text that goes with the color.
+	'gradient-ref-color' => array(
+		'background' => '#102030',
+		'gradient'   => array( 'ref' => 'styles.blocks.core/button.color.gradient' ),
+		'text'       => '#f0e0d0',
+	),
 	// Where the site editor puts the gradient from WP 7.1. Wins over the other.
 	'gradient-71' => array(
 		'background' => '#102030',
-		'gradient'   => 'linear-gradient(90deg, #000000 0%, #222222 100%)',
+		'gradient'   => 'linear-gradient(90deg, #eeddcc 0%, #ffffff 100%)',
 		'text'       => '#112233',
+	),
+	// The rest have text that cannot be read on the page's own background, as on a
+	// site with its content in white boxes, or a background that shows through.
+	'boxed'    => array(
+		'background' => 'var:preset|color|navy',
+		'text'       => '#111111',
+	),
+	'boxed-gradient' => array(
+		'background' => '#ffffff',
+		'gradient'   => 'var:preset|gradient|navy',
+		'text'       => '#111111',
+	),
+	'transparent' => array(
+		'background' => 'transparent',
+		'text'       => '#111111',
+	),
+	'half-transparent' => array(
+		'background' => '#ffffff80',
+		'text'       => '#111111',
+	),
+	'light-on-light' => array(
+		'background' => '#ffffff',
+		'text'       => '#eeeeee',
+	),
+	'text-only' => array(
+		'background' => '',
+		'text'       => '#eeeeee',
+	),
+	// Each end can be told from the text, but not the middle.
+	'gradient-through-text' => array(
+		'background' => '',
+		'gradient'   => 'linear-gradient(90deg, #ffffff 0%, #000000 100%)',
+		'text'       => '#777777',
+	),
+	// Short of 3:1, but so is the page: the design of the site.
+	'pale'     => array(
+		'background' => '#fffefd',
+		'text'       => '#999999',
+	),
+	// A gradient that shows the color below, where the text can be read.
+	'gradient-translucent' => array(
+		'background' => '#102030',
+		'gradient'   => 'linear-gradient(90deg, rgba(255, 255, 255, 0.1) 0%, transparent 100%)',
+		'text'       => '#f0e0d0',
+	),
+	// A color that the plugin cannot read is taken to go with the text.
+	'unknown'  => array(
+		'background' => 'oklch(0.3 0.1 260)',
+		'text'       => '#111111',
 	),
 );
 
@@ -362,12 +417,23 @@ if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-c
 									'name'  => 'Text',
 									'color' => '#f0e0d0',
 								),
+								array(
+									'slug'  => 'navy',
+									'name'  => 'Navy',
+									'color' => '#1b2a80',
+								),
 							),
 							'gradients' => array(
 								array(
 									'slug'     => 'light',
 									'name'     => 'Light',
 									'gradient' => 'linear-gradient(90deg, #ffffff 0%, #ddeeff 100%)',
+								),
+								// Made of other presets, without a space between them.
+								array(
+									'slug'     => 'navy',
+									'name'     => 'Navy',
+									'gradient' => 'linear-gradient(90deg,var(--wp--preset--color--navy),var(--wp--preset--color--base))',
 								),
 							),
 						),
