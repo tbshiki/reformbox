@@ -137,12 +137,15 @@
 	z-index: 3000000;
 }
 
+/* The theme's background and text colors, set on the overlay when the theme has
+   both (see get_dialog_style() in PHP). */
 .reformbox-content {
-	background: #fff;
+	background: var(--reformbox-dialog-background, #fff);
 	border: 1px solid rgba(17, 17, 17, 0.08);
 	border-radius: 8px;
 	box-sizing: border-box;
 	box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22);
+	color: var(--reformbox-dialog-color, inherit);
 	height: 100%;
 	max-height: 100%;
 	max-width: 100%;

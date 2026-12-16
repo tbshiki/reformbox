@@ -69,7 +69,7 @@ Enable ReformBox on a Group block, then switch `Display Mode` to `Split`. Inside
 Preview content is rendered in-page, Modal content is rendered inside the lightbox overlay, and unassigned child Groups (none) are rendered in both. If modal content is still empty, ReformBox automatically falls back to Preview content.
 Slot Type controls are shown only on direct child Group blocks of the split parent.
 
-If the split Group contains only child Groups set to `Modal`, there is nothing to show in the page, so ReformBox shows an "Open details" button that opens the lightbox.
+If there is nothing to show in the page, such as when the split Group contains only child Groups set to `Modal`, ReformBox shows an "Open details" button that opens the lightbox. Empty paragraphs and empty Groups do not count as content.
 
 = Where can I change ReformBox overlay appearance? =
 
@@ -86,6 +86,9 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * When another plugin adds a style or script tag in front of a Group or paragraph, its lightbox now opens. Before, nothing in the page opened it. A video in the same case keeps its block's classes, such as its alignment
 * When another plugin puts something else in the place of a video, such as a notice for members only, only that is shown, also when the plugin keeps the video in the page with the hidden attribute. Before, some videos still showed their poster image
 * A video caption that contains a figure with its own caption, or a template tag with one, is now shown in full under the poster. Before, it was cut short, which could hide the rest of the page
+* An empty paragraph or an empty Group in a split Group no longer counts as its preview or its modal content. Before, one left in the Group could make the page show nothing to click. If there is no content at all, there is no lightbox
+* The lightbox of Groups and paragraphs now has the theme's background and text colors, if the theme sets both in its theme.json or its styles. Before, its card was always white, and the light text of a dark theme could not be read on it
+* With the default overlay background, the close button is now black. Before, it had a color of the theme, which could not be seen in many dark themes
 
 = 0.3.7 =
 * Now requires WordPress 6.6 or later. The block editor panel has depended on a script that WordPress only ships from 6.6, so on 6.4 and 6.5 the ReformBox settings never appeared in the editor

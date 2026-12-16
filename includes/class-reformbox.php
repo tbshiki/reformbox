@@ -67,6 +67,13 @@ class ReformBox {
 	private $overlay_css_cache = null;
 
 	/**
+	 * Cached style attribute with the theme's colors for dialogs (null = not built yet).
+	 *
+	 * @var string|null
+	 */
+	private $dialog_style_cache = null;
+
+	/**
 	 * Whether the core image lightbox background CSS has been enqueued.
 	 *
 	 * @var bool
@@ -362,26 +369,98 @@ class ReformBox {
 	}
 
 	/**
-	 * Render a list of parsed blocks into HTML.
+	 * Whether a child of a split Group shows nothing on the page.
 	 *
-	 * @param array $blocks Parsed block array list.
-	 * @return string
+	 * The editor easily leaves an empty paragraph behind. As the only thing to
+	 * preview, it would be a trigger that nobody can see, without a name.
+	 *
+	 * Only paragraphs and Groups can be blank, see is_plain_block(). Anything else
+	 * that has output counts as shown, a spacer too, and so does what another
+	 * plugin added to the HTML, unless it shows nothing: see skip_unshown_tag().
+	 *
+	 * @param array  $block Parsed block data.
+	 * @param string $html  Rendered block HTML.
+	 * @return bool
 	 */
-	private function render_blocks_html( $blocks ) {
-		if ( ! is_array( $blocks ) || empty( $blocks ) ) {
-			return '';
+	private function is_blank_block( $block, $html ) {
+		if ( $this->is_empty_output( $html ) ) {
+			return true;
+		}
+		if ( ! $this->is_plain_block( $block ) ) {
+			return false;
 		}
 
-		$html = '';
-		foreach ( $blocks as $parsed_block ) {
-			if ( ! is_array( $parsed_block ) ) {
+		$tokens = new WP_HTML_Tag_Processor( $html );
+		while ( $tokens->next_token() ) {
+			if ( '#text' === $tokens->get_token_type() ) {
+				// Not a space of any kind, nor a character without a width.
+				if ( 0 !== preg_match( '/[^\s\p{Cf}]/u', $tokens->get_modifiable_text() ) ) {
+					return false;
+				}
+				continue;
+			}
+			if (
+				'#tag' !== $tokens->get_token_type()
+				|| $tokens->is_tag_closer()
+				|| $this->skip_unshown_tag( $tokens )
+			) {
 				continue;
 			}
 
-			$html .= render_block( $parsed_block );
+			$is_plain_tag = in_array( $tokens->get_tag(), array( 'BR', 'P' ), true )
+				|| $tokens->has_class( 'wp-block-group' )
+				|| $tokens->has_class( 'wp-block-group__inner-container' );
+			if ( ! $is_plain_tag || false !== stripos( (string) $tokens->get_attribute( 'style' ), 'background' ) ) {
+				return false;
+			}
 		}
 
-		return $html;
+		// Cut short in the middle of a tag: no telling what it is.
+		return ! $tokens->paused_at_incomplete_token();
+	}
+
+	/**
+	 * Whether a block is a paragraph, or a Group of nothing but such blocks,
+	 * without a look of its own, such as a background or a minimum height.
+	 *
+	 * The user's own CSS classes can give it one, and so can any style that is not
+	 * known to show only with text: core keeps adding new ones, such as custom CSS
+	 * and styles for a screen size in WP 7.0 and 7.1.
+	 *
+	 * @param array $block Parsed block data.
+	 * @return bool
+	 */
+	private function is_plain_block( $block ) {
+		$attrs = $block['attrs'] ?? array();
+
+		// Hidden in the editor (WP 6.9+). Older versions show it, and then its HTML tells.
+		if ( isset( $attrs['metadata']['blockVisibility'] ) && false === $attrs['metadata']['blockVisibility'] ) {
+			return true;
+		}
+		if ( ! in_array( $block['blockName'] ?? '', array( 'core/group', 'core/paragraph' ), true ) ) {
+			return false;
+		}
+
+		$style = (array) ( $attrs['style'] ?? array() );
+		if (
+			! empty( $attrs['className'] )
+			|| ! empty( $attrs['backgroundColor'] )
+			|| ! empty( $attrs['gradient'] )
+			|| ! empty( $attrs['borderColor'] )
+			|| ! empty( $style['color']['background'] )
+			|| ! empty( $style['color']['gradient'] )
+			|| array_diff( array_keys( $style ), array( 'color', 'elements', 'layout', 'position', 'spacing', 'typography' ) )
+		) {
+			return false;
+		}
+
+		foreach ( $block['innerBlocks'] ?? array() as $inner_block ) {
+			if ( ! $this->is_plain_block( $inner_block ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
@@ -539,11 +618,16 @@ class ReformBox {
 			}
 		}
 
-		$html = array_map( array( $this, 'render_blocks_html' ), $slots );
-		foreach ( $html as $slot => $slot_html ) {
-			if ( $this->is_empty_output( $slot_html ) ) {
-				$html[ $slot ] = '';
+		$html = array();
+		foreach ( $slots as $slot => $blocks ) {
+			$slot_html = '';
+			$is_blank  = true;
+			foreach ( $blocks as $inner_block ) {
+				$block_html = render_block( $inner_block );
+				$slot_html .= $block_html;
+				$is_blank   = $is_blank && $this->is_blank_block( $inner_block, $block_html );
 			}
+			$html[ $slot ] = $is_blank ? '' : $slot_html;
 		}
 
 		return $html;
@@ -571,12 +655,17 @@ class ReformBox {
 
 		// The close button carries both core class names: `wp-lightbox-close-button`
 		// is core's since WP 7.0, `close-button` was core's up to 6.9 and may be
-		// targeted by existing user CSS. Its fill follows the theme's text color
-		// like core's, unless a custom overlay background sets
-		// `--reformbox-close-color` (see get_overlay_icon_color()).
+		// targeted by existing user CSS. On the default background, which is white
+		// in every theme, the icon is black. A custom background sets
+		// `--reformbox-close-color`; if neither white nor black would do there, the
+		// icon has the theme's `contrast` color (see get_overlay_icon_color()).
+		$icon_color = '' === $this->get_overlay_css()['reformbox']
+			? '#000'
+			: 'var(--wp--preset--color--contrast, currentColor)';
+
 		return sprintf(
-			'<div class="%1$s" id="%2$s" data-reformbox-dialog-type="%3$s" data-reformbox-overlay-close="%4$s" aria-hidden="true" role="dialog" aria-modal="true" aria-label="%5$s" tabindex="-1">'
-			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--reformbox-close-color, var(--wp--preset--color--contrast, currentColor))">'
+			'<div class="%1$s" id="%2$s" data-reformbox-dialog-type="%3$s" data-reformbox-overlay-close="%4$s" aria-hidden="true" role="dialog" aria-modal="true" aria-label="%5$s" tabindex="-1"%8$s>'
+			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--reformbox-close-color, %9$s)">'
 			. '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="m13.06 12 6.47-6.47-1.06-1.06L12 10.94 5.53 4.47 4.47 5.53 10.94 12l-6.47 6.47 1.06 1.06L12 13.06l6.47 6.47 1.06-1.06L13.06 12Z"></path></svg>'
 			. '</button>'
 			. '<div class="reformbox-lightbox-container lightbox-image-container"><div class="reformbox-content">%7$s</div></div>'
@@ -588,8 +677,39 @@ class ReformBox {
 			esc_attr( $overlay_close ? 'true' : 'false' ),
 			esc_attr( $dialog_label ),
 			esc_attr__( 'Close', 'reformbox' ),
-			$content // Already rendered block HTML – escaped by core.
+			$content, // Already rendered block HTML – escaped by core.
+			'media' === $type ? '' : $this->get_dialog_style(), // Escaped there.
+			esc_attr( $icon_color )
 		);
+	}
+
+	/**
+	 * Get the style attribute that gives a dialog the theme's colors.
+	 *
+	 * The text in a dialog has the theme's color, so on a fixed white card the
+	 * light text of a dark theme cannot be read. Core's image lightbox takes its
+	 * colors from the same place, and prints them in the markup too.
+	 *
+	 * Both or neither: one of them alone can be as hard to read. Without them, such
+	 * as in a theme without a theme.json, the card stays white.
+	 *
+	 * @return string Escaped attribute with a space in front, or ''.
+	 */
+	private function get_dialog_style() {
+		if ( null === $this->dialog_style_cache ) {
+			$colors     = wp_theme_has_theme_json() ? wp_get_global_styles( array( 'color' ) ) : array();
+			$background = $colors['background'] ?? '';
+			$text       = $colors['text'] ?? '';
+
+			// Not a string when it refers to another value in the theme.json.
+			$has_both = is_string( $background ) && is_string( $text ) && '' !== $background && '' !== $text;
+
+			$this->dialog_style_cache = $has_both
+				? sprintf( ' style="--reformbox-dialog-background:%1$s;--reformbox-dialog-color:%2$s"', esc_attr( $background ), esc_attr( $text ) )
+				: '';
+		}
+
+		return $this->dialog_style_cache;
 	}
 
 	/**
@@ -1095,10 +1215,25 @@ class ReformBox {
 			return $block_content;
 		}
 
-		$is_split = 'split' === $this->get_reformbox_mode( $block['attrs'] ) && ! empty( $block['innerBlocks'] );
-		$frame    = $is_split ? $this->get_split_frame( $block_content ) : null;
-		if ( $is_split && null === $frame ) {
-			// Replaced by another plugin, for example with a notice for members only.
+		$is_split = 'split' === $this->get_reformbox_mode( $block['attrs'] );
+		$frame    = null;
+		$preview  = '';
+		$modal    = '';
+		if ( $is_split && ! empty( $block['innerBlocks'] ) ) {
+			$frame = $this->get_split_frame( $block_content );
+			if ( null === $frame ) {
+				// Replaced by another plugin, for example with a notice for members only.
+				return $block_content;
+			}
+
+			$slots   = $this->render_split_slots( $block );
+			$preview = $slots['preview'];
+			$modal   = $slots['modal'];
+		}
+
+		// Without content for either slot, all there can be to show is the Group itself.
+		$is_whole = '' === $preview && '' === $modal;
+		if ( $is_split && $is_whole && $this->is_blank_block( $block, $block_content ) ) {
 			return $block_content;
 		}
 
@@ -1109,11 +1244,7 @@ class ReformBox {
 
 		$this->enqueue_frontend();
 
-		$slots   = $is_split ? $this->render_split_slots( $block ) : array();
-		$preview = $slots['preview'] ?? '';
-		$modal   = $slots['modal'] ?? '';
-
-		if ( '' === $preview && '' === $modal ) {
+		if ( $is_whole ) {
 			$trigger_content = $this->add_trigger_attribute( $block_content, $id );
 			$dialog_content  = $block_content;
 		} else {
@@ -1510,10 +1641,10 @@ class ReformBox {
 	 * The blend is rounded toward that worst case, as the browser paints whole
 	 * 8-bit values. Whichever of the two keeps more contrast is used; when
 	 * neither reaches 3:1 (a faint or mid-tone background) this returns '' and
-	 * the buttons keep the color they have with the default background (as in
-	 * 0.3.5): the theme's text color for core's buttons, the theme's `contrast`
-	 * preset or ReformBox's #111 for the ReformBox close button. At full opacity both measure the color
-	 * itself, so it picks whichever contrasts more with it.
+	 * the buttons get the color they had in 0.3.5: the theme's text color for
+	 * core's buttons, the theme's `contrast` preset or ReformBox's #111 for the
+	 * ReformBox close button. At full opacity both measure the color itself, so it
+	 * picks whichever contrasts more with it.
 	 *
 	 * @param string $hex     Background hex color.
 	 * @param int    $opacity Background opacity percentage.
@@ -1646,7 +1777,7 @@ class ReformBox {
 			$overlay_alpha      = $this->get_opacity_alpha( $overlay_opacity );
 			$overlay_icon_color = $this->get_overlay_icon_color( $overlay_color, $overlay_opacity );
 
-			// Without the variable, the close button keeps its default color.
+			// Without the variable, the close button has the theme's `contrast` color.
 			if ( '' !== $overlay_icon_color ) {
 				$reformbox_css = sprintf( '.reformbox-overlay{--reformbox-close-color:%s}', $overlay_icon_color );
 			}

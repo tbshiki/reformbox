@@ -67,7 +67,7 @@ ReformBox adds a **"ReformBox" panel** to the Block Editor sidebar for supported
 For **Video** blocks, first set a poster image in the block settings, then toggle "Enable Lightbox on Click" in the ReformBox panel. If no poster is set, the toggle stays disabled.
 For **Image** blocks, "Enable Core Image Lightbox" in the ReformBox panel only toggles the core setting. ReformBox does not replace image overlay rendering; the open behavior remains WordPress core.
 For **Group** blocks, you can choose `Display Mode`: `Same` (legacy behavior) or `Split` (assign direct child Group blocks to `Preview` / `Modal` slots).
-In `Split` mode, direct child Groups set to `Preview` render in-page, `Modal` groups render inside the overlay, and unassigned child Groups (`none`) are rendered in both. If modal content is still empty, ReformBox falls back to the Preview content. If the split Group contains only child Groups set to `Modal`, the page shows an "Open details" button that opens the modal.
+In `Split` mode, direct child Groups set to `Preview` render in-page, `Modal` groups render inside the overlay, and unassigned child Groups (`none`) are rendered in both. If modal content is still empty, ReformBox falls back to the Preview content. If there is nothing to preview (only child Groups set to `Modal`, empty paragraphs or empty Groups), the page shows an "Open details" button that opens the modal.
 `Slot Type` controls appear only on direct child Group blocks inside the split parent.
 When a parent Group already has ReformBox enabled, nested blocks follow the parent: their ReformBox controls show as off and are disabled, and they do not get a lightbox of their own. Their own settings are kept and apply again once the parent is disabled.
 
@@ -82,7 +82,8 @@ When a parent Group already has ReformBox enabled, nested blocks follow the pare
 | Close on Overlay Click | Group, Paragraph, Video with poster image | On / Off |
 
 Global overlay background color and opacity are configured in **WordPress Admin -> Settings -> ReformBox**.
-Once the background differs from the default, the close button turns white or black when that keeps at least 3:1 contrast whatever page shows through the background. On a faint or mid-tone background, where neither can, it keeps the color it has with the default background.
+Once the background differs from the default, the close button turns white or black when that keeps at least 3:1 contrast whatever page shows through the background. On a faint or mid-tone background, where neither can, it has the theme's `contrast` color, or a dark gray if the theme has none. On the default background, it is black.
+The card of Group and paragraph lightboxes has the theme's background and text colors if the theme sets both in its `theme.json` or its styles. Otherwise the card is white.
 You can also open the same screen from **Plugins -> ReformBox -> Settings**.
 
 ## Requirements
