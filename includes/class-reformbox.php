@@ -692,9 +692,10 @@ class ReformBox {
 	 *
 	 * The theme's background need not go with that text: the content can be in
 	 * white boxes on a dark page, and a gradient can cover the background color. So
-	 * the card has the color, and the gradient over it, only if the text can be read
-	 * there, and is white or near black otherwise. Without a text color, such as in
-	 * a theme without a theme.json, it stays white.
+	 * the card stays white unless the text can be read better on the theme's color,
+	 * or on its gradient. Light text without such a background gets a near black
+	 * card. Without a text color, such as in a theme without a theme.json, the card
+	 * is always white.
 	 *
 	 * @return string Escaped attribute with a space in front, or ''.
 	 */
@@ -718,37 +719,32 @@ class ReformBox {
 			$gradient = $styles['color']['gradient'] ?? '';
 		}
 
-		$variables  = $this->get_theme_variables();
-		$text_color = $this->get_css_colors( $text, $variables )[0] ?? null;
-		$background = '#111111';
-		$below      = array( 17, 17, 17, 1 );
-		$contrast   = 3;
+		$heading = $styles['elements']['heading']['color']['text'] ?? '';
+		$color   = $styles['color']['background'] ?? '';
 
-		// 2:1 will do if nothing has 3:1: pale text on white can be the design of the
-		// site, and its card should not turn black.
-		foreach ( array( 3, 2 ) as $min_contrast ) {
-			foreach ( array( $styles['color']['background'] ?? '', '#ffffff' ) as $candidate ) {
-				if ( empty( $candidate ) || ! is_string( $candidate ) ) {
-					continue;
-				}
-				$colors = $this->get_css_colors( $candidate, $variables );
-				if ( $this->is_readable( $text_color, $colors, $min_contrast ) ) {
-					$background = $candidate;
-					$below      = $colors[0] ?? null;
-					$contrast   = $min_contrast;
-					break 2;
-				}
+		$variables     = $this->get_theme_variables();
+		$text_color    = $this->get_css_colors( $text, $variables )[0] ?? null;
+		$heading_color = $this->get_css_colors( $heading, $variables )[0] ?? null;
+
+		// Near black only for text that is as good as white: pale text on white, such as
+		// #bbb, can be the design of the site.
+		$background = $this->get_lowest_contrast( $text_color, array( array( 255, 255, 255, 1 ) ) ) < 1.5 ? '#111111' : '#ffffff';
+		$below      = null;
+		if ( ! empty( $color ) && is_string( $color ) ) {
+			$colors = $this->get_css_colors( $color, $variables );
+			if ( $this->is_better_than_white( $colors, null, $text_color, $heading_color ) ) {
+				$background = $color;
+				$below      = $colors[0] ?? null;
 			}
 		}
+		$style = "--reformbox-dialog-background:{$background};--reformbox-dialog-color:{$text};";
 
-		$style = '';
 		if (
 			! empty( $gradient ) && is_string( $gradient )
-			&& $this->is_readable( $text_color, $this->get_css_colors( $gradient, $variables ), $contrast, $below )
+			&& $this->is_better_than_white( $this->get_css_colors( $gradient, $variables ), $below, $text_color, $heading_color )
 		) {
-			$style = "--reformbox-dialog-gradient:{$gradient};";
+			$style = "--reformbox-dialog-gradient:{$gradient};" . $style;
 		}
-		$style .= "--reformbox-dialog-background:{$background};--reformbox-dialog-color:{$text};";
 
 		$this->dialog_style_cache = sprintf( ' style="%s"', esc_attr( $style ) );
 
@@ -1746,39 +1742,59 @@ class ReformBox {
 	}
 
 	/**
-	 * Whether text can be read on a background, as far as the colors are known.
+	 * Whether a dialog can be read better on a background of the theme than on white.
 	 *
-	 * @param array|null $text         Color of the text, or null if unknown.
-	 * @param array[]    $background   Color of the background, or those of a gradient.
-	 * @param float      $min_contrast Contrast ratio that is enough.
-	 * @param array|null $below        Opaque color below the background. If unknown,
-	 *                                 the background must not let it show through.
+	 * @param array[]    $background Color of the background, or those of a gradient.
+	 * @param array|null $below      See get_lowest_contrast().
+	 * @param array|null $text       Color of the text, or null if unknown.
+	 * @param array|null $heading    Color of headings, or null if unknown.
 	 * @return bool
 	 */
-	private function is_readable( $text, $background, $min_contrast, $below = null ) {
-		$sides = array();
+	private function is_better_than_white( $background, $below, $text, $heading ) {
+		$contrast = $this->get_lowest_contrast( $text, $background, $below );
+
+		// Text in an unknown color is taken to go with the theme's background.
+		if ( null === $text ) {
+			return $contrast > 0;
+		}
+
+		$on_white = $this->get_lowest_contrast( $text, array( array( 255, 255, 255, 1 ) ) );
+		if ( $contrast <= max( 2, $on_white ) ) {
+			return false;
+		}
+
+		// Gray text can be read on white and on black. The headings tell which is meant.
+		return $on_white < 2 || $this->get_lowest_contrast( $heading, $background, $below ) >= 2;
+	}
+
+	/**
+	 * Get the lowest contrast ratio of text with the colors of a background.
+	 *
+	 * @param array|null $text       Color of the text, or null if unknown.
+	 * @param array[]    $background Color of the background, or those of a gradient.
+	 * @param array|null $below      Opaque color below the background, or null if unknown.
+	 * @return float 1 to 21, 3 if a color is unknown, or 0 if something unknown shows
+	 *               through the background.
+	 */
+	private function get_lowest_contrast( $text, $background, $below = null ) {
+		$ratios = array();
 
 		foreach ( $background as $color ) {
 			if ( $color[3] < 1 ) {
 				if ( null === $below ) {
-					return false;
+					return 0;
 				}
 				$color = $this->blend_colors( $color, $below );
 			}
-			if ( null === $text ) {
-				continue;
+			if ( null !== $text ) {
+				$ratios[] = $this->get_contrast_ratio(
+					$this->get_relative_luminance( $this->blend_colors( $text, $color ) ),
+					$this->get_relative_luminance( $color )
+				);
 			}
-
-			$luminance      = $this->get_relative_luminance( $color );
-			$text_luminance = $this->get_relative_luminance( $this->blend_colors( $text, $color ) );
-			if ( $this->get_contrast_ratio( $text_luminance, $luminance ) < $min_contrast ) {
-				return false;
-			}
-			$sides[ $text_luminance > $luminance ? 'lighter' : 'darker' ] = true;
 		}
 
-		// On the way from a darker to a lighter color, a gradient is as light as the text.
-		return count( $sides ) < 2;
+		return $ratios ? min( $ratios ) : 3;
 	}
 
 	/**
@@ -1822,11 +1838,15 @@ class ReformBox {
 	 * Only hex colors, rgb() and a few names are known. Others, such as oklch(), are
 	 * left out.
 	 *
-	 * @param string               $value     CSS value.
+	 * @param string|array         $value     CSS value. None if it refers to another value.
 	 * @param array<string,string> $variables See get_theme_variables().
 	 * @return array[] Red, green and blue, 0 to 255, and alpha, 0 to 1, of each color.
 	 */
 	private function get_css_colors( $value, $variables ) {
+		if ( ! is_string( $value ) ) {
+			return array();
+		}
+
 		$names = array(
 			'black'       => '#000',
 			'transparent' => '#0000',
@@ -1863,7 +1883,8 @@ class ReformBox {
 			} else {
 				preg_match_all( '/([\d.]+)(%?)/', $color . ' 1', $numbers, PREG_SET_ORDER );
 				foreach ( $numbers as $index => $number ) {
-					$channels[] = (float) $number[1] * ( '%' === $number[2] ? ( $index < 3 ? 2.55 : 0.01 ) : 1 );
+					$most       = $index < 3 ? 255 : 1;
+					$channels[] = min( $most, (float) $number[1] * ( '%' === $number[2] ? $most / 100 : 1 ) );
 				}
 			}
 			$colors[] = array_slice( $channels, 0, 4 );

@@ -83,7 +83,7 @@ When a parent Group already has ReformBox enabled, nested blocks follow the pare
 
 Global overlay background color and opacity are configured in **WordPress Admin -> Settings -> ReformBox**.
 Once the background differs from the default, the close button turns white or black when that keeps at least 3:1 contrast whatever page shows through the background. On a faint or mid-tone background, where neither can, it has the theme's `contrast` color, or a dark gray if the theme has none. On the default background, it is black.
-The card of Group and paragraph lightboxes has the background (a color, a gradient, or both) and the text color that the theme sets in its `theme.json` or its styles. If the text would be hard to read there, such as on a site with a dark background and its content in white boxes, the card is white or near black instead. If the theme sets no text color, the card is white.
+The card of Group and paragraph lightboxes is white. If the text color that the theme sets in its `theme.json` or its styles can be read better on the theme's own background (a color, a gradient, or both), as in dark themes, the card has that background instead. If the text is too light for white and there is no such background, the card is near black.
 You can also open the same screen from **Plugins -> ReformBox -> Settings**.
 
 ## Requirements
@@ -246,10 +246,10 @@ The container's `cursor` is set with `.reformbox-overlay.wp-lightbox-overlay .re
 
 To change the color of the close button, set `--reformbox-close-color` instead of `color`, such as `.reformbox-close { --reformbox-close-color: #fff; }`.
 
-To change the background of the card of Group and paragraph lightboxes, set `background` instead of `background-color`, which a gradient of the theme would cover:
+To change the card of Group and paragraph lightboxes, set both colors, so that light text of the theme does not end up on a light card. Use `background` instead of `background-color`, which a gradient of the theme would cover:
 
 ```css
-.reformbox-overlay[data-reformbox-dialog-type="content"] .reformbox-content { background: #fff; }
+.reformbox-overlay[data-reformbox-dialog-type="content"] .reformbox-content { background: #fff; color: #111; }
 ```
 
 ## Changelog

@@ -15,7 +15,7 @@ const { test, expect } = require( '@playwright/test' );
  *
  * The card of a dialog takes its colors from the theme instead, and those are in
  * the markup: the same fixture gives the theme a dark background with light text,
- * and colors that do not go together, where the card is white or near black.
+ * and colors that do not go with the text, where the card is white or near black.
  */
 
 const REFORMBOX_RULE = '.reformbox-overlay .scrim{';
@@ -70,12 +70,11 @@ const THEME_BACKGROUND = 'rgb(16, 32, 48)';
 const THEME_TEXT = 'rgb(240, 224, 208)';
 const THEME_CONTRAST = 'rgb(208, 240, 224)';
 const DARK_TEXT = 'rgb(17, 34, 51)';
-const BOXED_TEXT = 'rgb(17, 17, 17)';
-const LIGHT_TEXT = 'rgb(238, 238, 238)';
 const NEAR_BLACK = 'rgb(17, 17, 17)';
 /*
- * `gradient` is whether the page has one: true if the card has it too, 'page'
- * if not. The card has the theme's color only where the text can be read on it.
+ * The card is white unless the text can be read better on the theme's background.
+ * `gradient` is whether the page has one: true if the card has it too, 'page' if
+ * not.
  */
 const CARD_COLORS = {
 	dark: { card: THEME_BACKGROUND, text: THEME_TEXT },
@@ -84,42 +83,45 @@ const CARD_COLORS = {
 	'no-text': { card: WHITE },
 	ref: { card: WHITE },
 	// The gradient is what the page shows, and the text goes with it.
-	gradient: { card: WHITE, text: DARK_TEXT, gradient: true },
-	'gradient-only': { card: WHITE, text: DARK_TEXT, gradient: true },
-	'gradient-shorthand': { card: WHITE, text: DARK_TEXT, gradient: true },
-	'gradient-ref': { card: WHITE, text: DARK_TEXT },
-	'gradient-71': { card: WHITE, text: DARK_TEXT, gradient: true },
+	gradient: { card: NEAR_BLACK, text: THEME_TEXT, gradient: true },
+	boxed: { card: WHITE, text: DARK_TEXT },
 };
 // Without a theme.json, these would only repeat the above.
 const BLOCK_THEME_CARD_COLORS = {
 	...CARD_COLORS,
-	'gradient-ref-color': { card: THEME_BACKGROUND, text: THEME_TEXT },
-	boxed: { card: WHITE, text: BOXED_TEXT },
-	'boxed-gradient': { card: WHITE, text: BOXED_TEXT, gradient: 'page' },
-	transparent: { card: WHITE, text: BOXED_TEXT },
-	'half-transparent': { card: WHITE, text: BOXED_TEXT },
-	'light-on-light': { card: NEAR_BLACK, text: LIGHT_TEXT },
-	'text-only': { card: NEAR_BLACK, text: LIGHT_TEXT },
-	'gradient-through-text': {
-		card: WHITE,
-		text: 'rgb(119, 119, 119)',
-		gradient: 'page',
+	'gradient-only': { card: NEAR_BLACK, text: THEME_TEXT, gradient: true },
+	'gradient-shorthand': {
+		card: NEAR_BLACK,
+		text: THEME_TEXT,
+		gradient: true,
 	},
-	pale: {
-		card: 'rgb(255, 254, 253)',
-		text: 'rgb(153, 153, 153)',
-		contrast: 2,
-	},
+	'gradient-ref': { card: THEME_BACKGROUND, text: THEME_TEXT },
+	'gradient-71': { card: NEAR_BLACK, text: THEME_TEXT, gradient: true },
 	'gradient-translucent': {
 		card: THEME_BACKGROUND,
 		text: THEME_TEXT,
 		gradient: true,
 	},
+	'light-gradient': { card: WHITE, text: DARK_TEXT, gradient: 'page' },
+	'boxed-gradient': { card: WHITE, text: DARK_TEXT, gradient: 'page' },
+	'boxed-gray': { card: WHITE, text: 'rgb(119, 119, 119)' },
+	gray: { card: THEME_BACKGROUND, text: 'rgb(138, 138, 138)' },
+	pale: { card: WHITE, text: 'rgb(187, 187, 187)', contrast: 1.5 },
+	'light-text': { card: NEAR_BLACK, text: THEME_TEXT },
+	'light-text-transparent': { card: NEAR_BLACK, text: THEME_TEXT },
+	'light-text-light': { card: NEAR_BLACK, text: THEME_TEXT },
+	'light-text-gradient': {
+		card: NEAR_BLACK,
+		text: THEME_TEXT,
+		gradient: 'page',
+	},
 	unknown: {
 		card: 'oklch(0.3 0.1 260)',
-		text: BOXED_TEXT,
+		text: THEME_TEXT,
 		contrast: null,
 	},
+	'unknown-boxed': { card: WHITE, text: DARK_TEXT },
+	'alpha-100': { card: WHITE, text: BLACK },
 };
 
 // The rules that color the buttons (see get_overlay_css()).
