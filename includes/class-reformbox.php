@@ -693,20 +693,39 @@ class ReformBox {
 	 * Both or neither: one of them alone can be as hard to read. Without them, such
 	 * as in a theme without a theme.json, the card stays white.
 	 *
+	 * On the page, a background gradient covers the background color, which need not
+	 * go with the text then. So the card gets the gradient too, over the color.
+	 *
 	 * @return string Escaped attribute with a space in front, or ''.
 	 */
 	private function get_dialog_style() {
 		if ( null === $this->dialog_style_cache ) {
-			$colors     = wp_theme_has_theme_json() ? wp_get_global_styles( array( 'color' ) ) : array();
-			$background = $colors['background'] ?? '';
-			$text       = $colors['text'] ?? '';
+			$styles = wp_theme_has_theme_json() ? wp_get_global_styles() : array();
+			$text   = $styles['color']['text'] ?? '';
 
+			// WP 7.1+ also has gradients in `background`, and prints those over the others.
+			$gradient = $styles['background']['gradient'] ?? '';
+			if ( empty( $gradient ) ) {
+				$gradient = $styles['color']['gradient'] ?? '';
+			}
+			$values = array_filter(
+				array(
+					'gradient'   => $gradient,
+					'background' => $styles['color']['background'] ?? '',
+				)
+			);
+
+			$has_both        = $values && '' !== $text;
+			$values['color'] = $text;
+
+			$style = '';
 			// Not a string when it refers to another value in the theme.json.
-			$has_both = is_string( $background ) && is_string( $text ) && '' !== $background && '' !== $text;
-
-			$this->dialog_style_cache = $has_both
-				? sprintf( ' style="--reformbox-dialog-background:%1$s;--reformbox-dialog-color:%2$s"', esc_attr( $background ), esc_attr( $text ) )
-				: '';
+			if ( $has_both && array_filter( $values, 'is_string' ) === $values ) {
+				foreach ( $values as $name => $value ) {
+					$style .= "--reformbox-dialog-{$name}:{$value};";
+				}
+			}
+			$this->dialog_style_cache = '' === $style ? '' : sprintf( ' style="%s"', esc_attr( $style ) );
 		}
 
 		return $this->dialog_style_cache;

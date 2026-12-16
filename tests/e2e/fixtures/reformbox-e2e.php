@@ -304,6 +304,36 @@ $reformbox_e2e_colors = array(
 		'background' => '#102030',
 		'text'       => array( 'ref' => 'styles.elements.heading.color.text' ),
 	),
+	// A light gradient over the dark color, and dark text to go with it, as in
+	// the site editor, which leaves the color alone. Up to WP 7.0.
+	'gradient' => array(
+		'background' => '#102030',
+		'gradient'   => 'var:preset|gradient|light',
+		'text'       => '#112233',
+	),
+	// The same without a color, which a gradient does not need.
+	'gradient-only' => array(
+		'background' => '',
+		'gradient'   => 'linear-gradient(90deg, #ffffff 0%, #ddeeff 100%)',
+		'text'       => '#112233',
+	),
+	// A gradient can be a whole `background`, as in Twenty Twenty-Three's Aubergine.
+	'gradient-shorthand' => array(
+		'background' => '#102030',
+		'gradient'   => 'linear-gradient(90deg, #ffffff 0%, #ddeeff 100%) no-repeat #ffffff',
+		'text'       => '#112233',
+	),
+	'gradient-ref' => array(
+		'background' => '#102030',
+		'gradient'   => array( 'ref' => 'styles.blocks.core/button.color.gradient' ),
+		'text'       => '#112233',
+	),
+	// Where the site editor puts the gradient from WP 7.1. Wins over the other.
+	'gradient-71' => array(
+		'background' => '#102030',
+		'gradient'   => 'linear-gradient(90deg, #000000 0%, #222222 100%)',
+		'text'       => '#112233',
+	),
 );
 
 if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-colors'] ) && isset( $reformbox_e2e_colors[ $_GET['reformbox-e2e-colors'] ] ) ) {
@@ -333,9 +363,19 @@ if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-c
 									'color' => '#f0e0d0',
 								),
 							),
+							'gradients' => array(
+								array(
+									'slug'     => 'light',
+									'name'     => 'Light',
+									'gradient' => 'linear-gradient(90deg, #ffffff 0%, #ddeeff 100%)',
+								),
+							),
 						),
 					),
-					'styles'   => array( 'color' => $reformbox_e2e_color ),
+					'styles'   => array_merge(
+						array( 'color' => $reformbox_e2e_color ),
+						'gradient-71' === $_GET['reformbox-e2e-colors'] ? array( 'background' => array( 'gradient' => 'linear-gradient(90deg, #ffffff 0%, #ddeeff 100%)' ) ) : array()
+					),
 				)
 			);
 		}

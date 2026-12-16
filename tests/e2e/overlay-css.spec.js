@@ -68,12 +68,23 @@ const THEME_COLOR_VARIANTS = {
 const THEME_BACKGROUND = 'rgb(16, 32, 48)';
 const THEME_TEXT = 'rgb(240, 224, 208)';
 const THEME_CONTRAST = 'rgb(208, 240, 224)';
+const DARK_TEXT = 'rgb(17, 34, 51)';
 const CARD_COLORS = {
 	dark: { card: THEME_BACKGROUND, text: THEME_TEXT },
 	plain: { card: THEME_BACKGROUND, text: THEME_TEXT },
 	// The theme has no text color to go with the background.
 	'no-text': { card: WHITE },
 	ref: { card: WHITE },
+	// The gradient is what the page shows, and the text goes with it.
+	gradient: { card: THEME_BACKGROUND, text: DARK_TEXT, gradient: true },
+	'gradient-only': { card: WHITE, text: DARK_TEXT, gradient: true },
+	'gradient-shorthand': {
+		card: THEME_BACKGROUND,
+		text: DARK_TEXT,
+		gradient: true,
+	},
+	'gradient-ref': { card: WHITE },
+	'gradient-71': { card: THEME_BACKGROUND, text: DARK_TEXT, gradient: true },
 };
 
 // The rules that color the buttons (see get_overlay_css()).
@@ -145,6 +156,7 @@ const dialogColors = ( page ) =>
 					);
 				return {
 					card: styles( '.reformbox-content' ).backgroundColor,
+					cardImage: styles( '.reformbox-content' ).backgroundImage,
 					text: styles( '.reformbox-content' ).color,
 					scrim: styles( '.scrim' ).backgroundColor,
 					iconFill: styles( '.reformbox-close svg path' ).fill,
@@ -393,9 +405,23 @@ for ( const theme of THEMES ) {
 					'reformbox-e2e-colors': colors,
 				} );
 
+				// The card has the gradient that the page has, if any.
+				const pageImage = await page
+					.locator( 'body' )
+					.evaluate(
+						( body ) =>
+							window.getComputedStyle( body ).backgroundImage
+					);
+				if ( ! theme.classic ) {
+					expect( pageImage !== 'none' ).toBe( !! expected.gradient );
+				}
+
 				const dialogs = await dialogColors( page );
 				expect( dialogs.length ).toBeGreaterThanOrEqual( 2 );
 				for ( const dialog of dialogs ) {
+					expect( dialog.cardImage ).toBe(
+						theme.classic ? 'none' : pageImage
+					);
 					expect( dialog.iconFill ).toBe( BLACK );
 					expect( dialog.scrim ).toBe( 'rgba(255, 255, 255, 0.9)' );
 					expect( dialog.card ).toBe(
