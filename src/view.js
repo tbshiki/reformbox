@@ -341,9 +341,11 @@ import './style.css';
 				content?.offsetWidth ||
 				triggerRect?.width ||
 				maxWidth;
+			// offsetHeight first: unlike scrollHeight, it has the height cap from
+			// style.css applied, which the zoom has to start from.
 			const height =
-				content?.scrollHeight ||
 				content?.offsetHeight ||
+				content?.scrollHeight ||
 				triggerRect?.height ||
 				maxHeight;
 
@@ -495,9 +497,11 @@ import './style.css';
 					'min(calc(100vw - 32px), 480px)',
 					'important'
 				);
+				// Set in style.css: lower where the card could cover the close
+				// button.
 				lightboxContainer.style.setProperty(
 					'max-height',
-					'90vh',
+					'var(--reformbox-dialog-max-height, 90vh)',
 					'important'
 				);
 				lightboxContainer.style.setProperty(

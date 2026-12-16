@@ -30,6 +30,9 @@
  *                                     rounded toward the worst case:
  *                                     ReformBox white at 35, core #020202 at
  *                                     42.
+ * - reformbox-e2e-colors=<case>       The theme's background and text colors,
+ *                                     as in a style variation of the theme. See
+ *                                     $reformbox_e2e_colors for the cases.
  * - reformbox-e2e-empty=1              Empty the output of every block that has
  *                                     ReformBox enabled before the plugin's
  *                                     filters run, as core's block visibility
@@ -49,6 +52,8 @@
  *                                     $reformbox_e2e_around for the cases. Also
  *                                     hides Groups without any text, so a Group
  *                                     must not look empty on the way.
+ * - reformbox-e2e-style=paragraphs    Add a style tag in front of every paragraph,
+ *                                     enabled or not.
  * - reformbox-e2e-around=notice-data  Replace it before it renders, through
  *                                     render_block_data.
  *
@@ -106,6 +111,15 @@ if ( isset( $_GET['reformbox-e2e-disable-group'] ) ) {
 				},
 				$reformbox_e2e_priority
 			);
+		}
+	);
+}
+
+if ( isset( $_GET['reformbox-e2e-style'] ) && 'paragraphs' === $_GET['reformbox-e2e-style'] ) {
+	add_filter(
+		'render_block_core/paragraph',
+		static function ( $html ) {
+			return '<style>.added{}</style>' . $html;
 		}
 	);
 }
@@ -268,6 +282,65 @@ $reformbox_e2e_overlays = array(
 		'reformbox_core_overlay_color'   => '#020202',
 	),
 );
+
+$reformbox_e2e_colors = array(
+	// A dark theme, with the colors as presets, the way themes have them. The
+	// text is not always in the `contrast` color.
+	'dark'    => array(
+		'background' => 'var:preset|color|base',
+		'text'       => 'var:preset|color|text',
+	),
+	// The same colors as plain values.
+	'plain'   => array(
+		'background' => '#102030',
+		'text'       => '#f0e0d0',
+	),
+	// Only one of the two, and a reference to another value.
+	'no-text' => array(
+		'background' => '#102030',
+		'text'       => '',
+	),
+	'ref'     => array(
+		'background' => '#102030',
+		'text'       => array( 'ref' => 'styles.elements.heading.color.text' ),
+	),
+);
+
+if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-colors'] ) && isset( $reformbox_e2e_colors[ $_GET['reformbox-e2e-colors'] ] ) ) {
+	$reformbox_e2e_color = $reformbox_e2e_colors[ $_GET['reformbox-e2e-colors'] ];
+	add_filter(
+		'wp_theme_json_data_theme',
+		static function ( $theme_json ) use ( $reformbox_e2e_color ) {
+			return $theme_json->update_with(
+				array(
+					'version'  => 2,
+					'settings' => array(
+						'color' => array(
+							'palette' => array(
+								array(
+									'slug'  => 'base',
+									'name'  => 'Base',
+									'color' => '#102030',
+								),
+								array(
+									'slug'  => 'contrast',
+									'name'  => 'Contrast',
+									'color' => '#d0f0e0',
+								),
+								array(
+									'slug'  => 'text',
+									'name'  => 'Text',
+									'color' => '#f0e0d0',
+								),
+							),
+						),
+					),
+					'styles'   => array( 'color' => $reformbox_e2e_color ),
+				)
+			);
+		}
+	);
+}
 
 if ( isset( $_GET['reformbox-e2e-overlay'] ) && is_string( $_GET['reformbox-e2e-overlay'] ) && isset( $reformbox_e2e_overlays[ $_GET['reformbox-e2e-overlay'] ] ) ) {
 	foreach ( $reformbox_e2e_overlays[ $_GET['reformbox-e2e-overlay'] ] as $reformbox_e2e_name => $reformbox_e2e_value ) {
