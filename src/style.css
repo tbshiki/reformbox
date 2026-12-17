@@ -137,12 +137,20 @@
 	z-index: 3000000;
 }
 
+/* Set on the overlay when the theme has a text color: that color, and a
+   background that it can be read on (see get_dialog_style() in PHP). The
+   gradient is apart from the color, as in core's CSS for the page: it can be a
+   whole `background` value. It starts under the border: from the padding, it
+   would repeat there and show the color of its other end. */
 .reformbox-content {
-	background: #fff;
+	background: var(--reformbox-dialog-gradient, none);
+	background-color: var(--reformbox-dialog-background, #fff);
+	background-origin: border-box;
 	border: 1px solid rgba(17, 17, 17, 0.08);
 	border-radius: 8px;
 	box-sizing: border-box;
 	box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22);
+	color: var(--reformbox-dialog-color, inherit);
 	height: 100%;
 	max-height: 100%;
 	max-width: 100%;
@@ -156,8 +164,11 @@
 	margin: 0;
 }
 
-.reformbox-content img,
-.reformbox-content video {
+/* An element with the hidden attribute keeps the browser's display: none, as
+   in the page: another plugin can keep a video hidden next to the block's own.
+   `:where()` leaves the selectors as specific as before. */
+.reformbox-content img:where(:not([hidden])),
+.reformbox-content video:where(:not([hidden])) {
 	display: block;
 	height: auto;
 	max-width: 100%;
@@ -181,9 +192,13 @@
 	padding: 0;
 }
 
+.reformbox-overlay[data-reformbox-dialog-type="content"] {
+	--reformbox-dialog-max-height: 90vh;
+}
+
 .reformbox-overlay[data-reformbox-dialog-type="content"] .reformbox-lightbox-container.lightbox-image-container {
 	height: auto;
-	max-height: 90vh;
+	max-height: var(--reformbox-dialog-max-height);
 
 	/* 16px viewport gutter, matching the media overlay above. Core's image
 	   lightbox reserves no horizontal gutter below 481px (measured 0px on
@@ -206,7 +221,7 @@
 .reformbox-overlay[data-reformbox-dialog-type="content"] .reformbox-content {
 	box-shadow: none;
 	height: auto;
-	max-height: 90vh;
+	max-height: var(--reformbox-dialog-max-height);
 }
 
 /* The lightbox owns the media box: view.js sizes it to the viewport. The
@@ -224,6 +239,15 @@
 	min-height: var(--wp--lightbox-image-height) !important;
 	min-width: var(--wp--lightbox-image-width) !important;
 	width: var(--wp--lightbox-image-width) !important;
+}
+
+/* The media dialog shows the block's own video. Whatever else the copy holds
+   with the hidden attribute takes no room, as the server counts it as not
+   shown. `hidden="until-found"` alone would keep the element's box, and the
+   size above or the line it sits on would push the video out of the frame;
+   nothing in a dialog's copy is meant to be found by the page search. */
+.reformbox-overlay--media .reformbox-content [hidden] {
+	display: none;
 }
 
 /* ------------------------------------------------------------------
@@ -380,6 +404,19 @@ body.reformbox-open {
 /* ------------------------------------------------------------------
  * Responsive (small viewport)
  * ----------------------------------------------------------------*/
+
+/* Keep a tall card clear of the close button, which ends 56px from the top
+   (16px offset + 40px height, see above). The card is centered, so the same
+   room stays free below it. From 1072px up, a 960px card leaves 56px at each
+   side, so it stays beside the button; next to a scrollbar it can touch the
+   button's box, but not the icon. On a very low screen, such as a page zoomed
+   to 400%, room to read comes first: the card keeps 180px, or 90vh. */
+@media (max-width: 1071px) {
+
+	.reformbox-overlay[data-reformbox-dialog-type="content"] {
+		--reformbox-dialog-max-height: clamp(min(90vh, 180px), calc(100vh - 2 * (env(safe-area-inset-top) + 56px)), 90vh);
+	}
+}
 
 @media (max-width: 480px) {
 

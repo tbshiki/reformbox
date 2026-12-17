@@ -18,6 +18,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 class ReformBox {
 
 	/**
+	 * Marks around the content of a split Group while it renders. Set by
+	 * mark_split_content(), removed by render_container_block().
+	 */
+	const CONTENT_START = '<!--reformbox:content-->';
+	const CONTENT_END   = '<!--/reformbox:content-->';
+
+	/**
 	 * Singleton instance.
 	 *
 	 * @var self|null
@@ -60,6 +67,13 @@ class ReformBox {
 	private $overlay_css_cache = null;
 
 	/**
+	 * Cached style attribute with the theme's colors for dialogs (null = not built yet).
+	 *
+	 * @var string|null
+	 */
+	private $dialog_style_cache = null;
+
+	/**
 	 * Whether the core image lightbox background CSS has been enqueued.
 	 *
 	 * @var bool
@@ -99,6 +113,7 @@ class ReformBox {
 		add_filter( 'render_block_data', array( $this, 'follow_parent_container' ), PHP_INT_MAX );
 
 		// Container block (content displayed in lightbox).
+		add_filter( 'render_block', array( $this, 'mark_split_content' ), PHP_INT_MIN, 3 );
 		add_filter( 'render_block_core/group', array( $this, 'render_container_block' ), 10, 2 );
 
 		// Self-lightbox media block.
@@ -354,103 +369,268 @@ class ReformBox {
 	}
 
 	/**
-	 * Render a list of parsed blocks into HTML.
+	 * Whether a child of a split Group shows nothing on the page.
 	 *
-	 * @param array $blocks Parsed block array list.
-	 * @return string
+	 * The editor easily leaves an empty paragraph behind. As the only thing to
+	 * preview, it would be a trigger that nobody can see, without a name.
+	 *
+	 * Only paragraphs and Groups can be blank, see is_plain_block(). Anything else
+	 * that has output counts as shown, a spacer too, and so does what another
+	 * plugin added to the HTML, unless it shows nothing: see skip_unshown_tag().
+	 *
+	 * @param array  $block Parsed block data.
+	 * @param string $html  Rendered block HTML.
+	 * @return bool
 	 */
-	private function render_blocks_html( $blocks ) {
-		if ( ! is_array( $blocks ) || empty( $blocks ) ) {
-			return '';
+	private function is_blank_block( $block, $html ) {
+		if ( $this->is_empty_output( $html ) ) {
+			return true;
+		}
+		if ( ! $this->is_plain_block( $block ) ) {
+			return false;
 		}
 
-		$html = '';
-		foreach ( $blocks as $parsed_block ) {
-			if ( ! is_array( $parsed_block ) ) {
+		$tokens = new WP_HTML_Tag_Processor( $html );
+		while ( $tokens->next_token() ) {
+			if ( '#text' === $tokens->get_token_type() ) {
+				// Not a space of any kind, nor a character without a width.
+				if ( 0 !== preg_match( '/[^\s\p{Cf}]/u', $tokens->get_modifiable_text() ) ) {
+					return false;
+				}
+				continue;
+			}
+			if (
+				'#tag' !== $tokens->get_token_type()
+				|| $tokens->is_tag_closer()
+				|| $this->skip_unshown_tag( $tokens )
+			) {
 				continue;
 			}
 
-			$html .= render_block( $parsed_block );
+			$is_plain_tag = in_array( $tokens->get_tag(), array( 'BR', 'P' ), true )
+				|| $tokens->has_class( 'wp-block-group' )
+				|| $tokens->has_class( 'wp-block-group__inner-container' );
+			if ( ! $is_plain_tag || false !== stripos( (string) $tokens->get_attribute( 'style' ), 'background' ) ) {
+				return false;
+			}
 		}
 
-		return $html;
+		// Cut short in the middle of a tag: no telling what it is.
+		return ! $tokens->paused_at_incomplete_token();
 	}
 
 	/**
-	 * Replace the root Group wrapper inner HTML while keeping wrapper attributes.
+	 * Whether a block is a paragraph, or a Group of nothing but such blocks,
+	 * without a look of its own, such as a background or a minimum height.
 	 *
-	 * @param string $group_html Original rendered Group block HTML.
-	 * @param string $inner_html New inner HTML.
+	 * The user's own CSS classes can give it one, and so can any style that is not
+	 * known to show only with text: core keeps adding new ones, such as custom CSS
+	 * and styles for a screen size in WP 7.0 and 7.1.
+	 *
+	 * @param array $block Parsed block data.
+	 * @return bool
+	 */
+	private function is_plain_block( $block ) {
+		$attrs = $block['attrs'] ?? array();
+
+		// Hidden in the editor (WP 6.9+). Older versions show it, and then its HTML tells.
+		if ( isset( $attrs['metadata']['blockVisibility'] ) && false === $attrs['metadata']['blockVisibility'] ) {
+			return true;
+		}
+		if ( ! in_array( $block['blockName'] ?? '', array( 'core/group', 'core/paragraph' ), true ) ) {
+			return false;
+		}
+
+		$style = (array) ( $attrs['style'] ?? array() );
+		if (
+			! empty( $attrs['className'] )
+			|| ! empty( $attrs['backgroundColor'] )
+			|| ! empty( $attrs['gradient'] )
+			|| ! empty( $attrs['borderColor'] )
+			|| ! empty( $style['color']['background'] )
+			|| ! empty( $style['color']['gradient'] )
+			|| array_diff( array_keys( $style ), array( 'color', 'elements', 'layout', 'position', 'spacing', 'typography' ) )
+		) {
+			return false;
+		}
+
+		foreach ( $block['innerBlocks'] ?? array() as $inner_block ) {
+			if ( ! $this->is_plain_block( $inner_block ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Mark where the content of a split Group starts and ends.
+	 *
+	 * Runs on core's own output, before other plugins' `render_block` filters.
+	 * Once they have added to the HTML, or replaced it, it no longer shows which
+	 * tag is the Group's wrapper. Comments, because core only looks at tags.
+	 *
+	 * Output that is not the inner blocks in the Group's own markup gets no marks,
+	 * and so no lightbox: it may be there to hide them.
+	 *
+	 * @param string        $block_content Rendered block content.
+	 * @param array         $block         Parsed block data.
+	 * @param WP_Block|null $instance      Block instance.
 	 * @return string
 	 */
-	private function replace_group_inner_html( $group_html, $inner_html ) {
+	public function mark_split_content( $block_content, $block, $instance = null ) {
 		if (
-			preg_match(
-				'/^\s*(<([a-z][a-z0-9:-]*)\b[^>]*>).*(<\/\2>)\s*$/is',
-				$group_html,
-				$matches
-			)
+			! isset( $block['blockName'] )
+			|| 'core/group' !== $block['blockName']
+			|| empty( $block['attrs']['reformboxEnabled'] )
+			|| empty( $block['innerBlocks'] )
+			|| 'split' !== $this->get_reformbox_mode( $block['attrs'] )
+			|| ! $instance instanceof WP_Block
 		) {
-			return $matches[1] . $inner_html . $matches[3];
+			return $block_content;
 		}
 
-		// Fallback: If the wrapper cannot be safely detected, return the original HTML
-		// to avoid breaking the layout by removing necessary container tags.
-		return $group_html;
+		// The Group's own HTML, with a null in the place of each inner block.
+		$chunks = $instance->inner_content;
+		$open   = (string) reset( $chunks );
+		$close  = (string) end( $chunks );
+		if (
+			'' === $open
+			|| '' === $close
+			|| count( array_keys( $chunks, null, true ) ) < count( $instance->inner_blocks )
+			|| ! str_starts_with( $block_content, $open )
+			|| ! str_ends_with( $block_content, $close )
+		) {
+			return $block_content;
+		}
+
+		$content = substr( $block_content, strlen( $open ), -strlen( $close ) );
+
+		/*
+		 * In themes without a theme.json, core puts a container into the Group. It
+		 * looks for a Group tag at the start of a line and a closing tag at the end
+		 * of one, and can take a child's for the wrapper's when something stands in
+		 * front of the wrapper. So no tag in the content starts or ends a line. It
+		 * is only there for other plugins to see: the slots are rendered again.
+		 */
+		if ( ! wp_theme_has_theme_json() ) {
+			$content = preg_replace( '/(?<=>)\s++|(?<!\s)\s++(?=<)/', ' ', $content ) ?? $content;
+		}
+
+		return $open . self::CONTENT_START . $content . self::CONTENT_END . $close;
 	}
 
 	/**
-	 * Build preview/modal HTML for split Group mode.
+	 * Create a tag processor that tells where the current tag is in the HTML.
 	 *
-	 * @param string $block_content Original rendered Group HTML.
-	 * @param array  $block         Parsed Group block.
-	 * @return array{preview:string,modal:string}
+	 * @param string $html HTML to process.
+	 * @return WP_HTML_Tag_Processor With get_tag_span(), which returns a WP_HTML_Span.
 	 */
-	private function build_split_group_content( $block_content, $block ) {
-		$inner_blocks   = isset( $block['innerBlocks'] ) && is_array( $block['innerBlocks'] )
-			? $block['innerBlocks']
-			: array();
-		$preview_blocks = array();
-		$modal_blocks   = array();
+	private function create_span_processor( $html ) {
+		return new class( $html ) extends WP_HTML_Tag_Processor {
+			/**
+			 * Where the current tag is in the HTML.
+			 *
+			 * @return WP_HTML_Span
+			 */
+			public function get_tag_span() {
+				$this->set_bookmark( 'tag' );
+				return $this->bookmarks['tag'];
+			}
+		};
+	}
 
-		foreach ( $inner_blocks as $inner_block ) {
+	/**
+	 * Get what surrounds the content of a split Group.
+	 *
+	 * @param string $block_content Rendered Group HTML.
+	 * @return array{before:string,open:string,after:string,dialog_open:string,dialog_close:string}|null
+	 *     For the page, with all that other plugins added: `before` the wrapper,
+	 *     `open` from the wrapper to the content, `after` the content.
+	 *     For the dialog: the tags of the wrapper and of core's inner container only.
+	 *     Null without the marks: another plugin put something else in the Group's place.
+	 */
+	private function get_split_frame( $block_content ) {
+		$start = strpos( $block_content, self::CONTENT_START );
+		$end   = strrpos( $block_content, self::CONTENT_END );
+		if ( false === $start || false === $end ) {
+			return null;
+		}
+
+		$html = substr( $block_content, 0, $start );
+		$tags = $this->create_span_processor( $html );
+
+		// The wrapper is the last Group tag before the content.
+		$wrapper_start = 0;
+		$dialog_open   = '';
+		$dialog_close  = '';
+		while ( $tags->next_tag() ) {
+			$is_wrapper = '' === $dialog_open || $tags->has_class( 'wp-block-group' );
+			if ( ! $is_wrapper && ! $tags->has_class( 'wp-block-group__inner-container' ) ) {
+				continue;
+			}
+
+			$span = $tags->get_tag_span();
+			if ( $is_wrapper ) {
+				$wrapper_start = $span->start;
+				$dialog_open   = '';
+				$dialog_close  = '';
+			}
+			$dialog_open .= substr( $html, $span->start, $span->length );
+			$dialog_close = '</' . strtolower( (string) $tags->get_tag() ) . '>' . $dialog_close;
+		}
+
+		return array(
+			'before'       => substr( $html, 0, $wrapper_start ),
+			'open'         => substr( $html, $wrapper_start ),
+			'after'        => substr( $block_content, $end + strlen( self::CONTENT_END ) ),
+			'dialog_open'  => $dialog_open,
+			'dialog_close' => $dialog_close,
+		);
+	}
+
+	/**
+	 * Render the Preview and Modal content of a split Group.
+	 *
+	 * @param array $block Parsed Group block.
+	 * @return array{preview:string,modal:string} Empty strings where there is no output.
+	 */
+	private function render_split_slots( $block ) {
+		$slots = array(
+			'preview' => array(),
+			'modal'   => array(),
+		);
+
+		foreach ( $block['innerBlocks'] as $inner_block ) {
 			if ( ! is_array( $inner_block ) ) {
 				continue;
 			}
 
+			// Blocks other than Groups are treated as preview.
 			$is_group = isset( $inner_block['blockName'] ) && 'core/group' === $inner_block['blockName'];
-			if ( $is_group ) {
-				$slot = $this->get_reformbox_slot( $inner_block['attrs'] ?? array() );
-				if ( 'modal' === $slot ) {
-					$modal_blocks[] = $inner_block;
-					continue;
-				}
+			$slot     = $is_group ? $this->get_reformbox_slot( $inner_block['attrs'] ?? array() ) : 'preview';
 
-				if ( 'none' === $slot ) {
-					$preview_blocks[] = $inner_block;
-					$modal_blocks[]   = $inner_block;
-					continue;
-				}
+			if ( 'modal' !== $slot ) {
+				$slots['preview'][] = $inner_block;
 			}
-
-			// Non-group blocks and preview slot groups are treated as preview.
-			$preview_blocks[] = $inner_block;
+			if ( 'preview' !== $slot ) {
+				$slots['modal'][] = $inner_block;
+			}
 		}
 
-		$preview_inner = $this->render_blocks_html( $preview_blocks );
-		$modal_inner   = $this->render_blocks_html( $modal_blocks );
+		$html = array();
+		foreach ( $slots as $slot => $blocks ) {
+			$slot_html = '';
+			$is_blank  = true;
+			foreach ( $blocks as $inner_block ) {
+				$block_html = render_block( $inner_block );
+				$slot_html .= $block_html;
+				$is_blank   = $is_blank && $this->is_blank_block( $inner_block, $block_html );
+			}
+			$html[ $slot ] = $is_blank ? '' : $slot_html;
+		}
 
-		$preview_source = '' !== trim( $preview_inner )
-			? $preview_inner
-			: $block_content;
-		$modal_source   = '' !== trim( $modal_inner )
-			? $modal_inner
-			: $preview_source;
-
-		return array(
-			'preview' => $this->replace_group_inner_html( $block_content, $preview_source ),
-			'modal'   => $this->replace_group_inner_html( $block_content, $modal_source ),
-		);
+		return $html;
 	}
 
 	/**
@@ -475,12 +655,17 @@ class ReformBox {
 
 		// The close button carries both core class names: `wp-lightbox-close-button`
 		// is core's since WP 7.0, `close-button` was core's up to 6.9 and may be
-		// targeted by existing user CSS. Its fill follows the theme's text color
-		// like core's, unless a custom overlay background sets
-		// `--reformbox-close-color` (see get_overlay_icon_color()).
+		// targeted by existing user CSS. On the default background, which is white
+		// in every theme, the icon is black. A custom background sets
+		// `--reformbox-close-color`; if neither white nor black would do there, the
+		// icon has the theme's `contrast` color (see get_overlay_icon_color()).
+		$icon_color = '' === $this->get_overlay_css()['reformbox']
+			? '#000'
+			: 'var(--wp--preset--color--contrast, currentColor)';
+
 		return sprintf(
-			'<div class="%1$s" id="%2$s" data-reformbox-dialog-type="%3$s" data-reformbox-overlay-close="%4$s" aria-hidden="true" role="dialog" aria-modal="true" aria-label="%5$s" tabindex="-1">'
-			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--reformbox-close-color, var(--wp--preset--color--contrast, currentColor))">'
+			'<div class="%1$s" id="%2$s" data-reformbox-dialog-type="%3$s" data-reformbox-overlay-close="%4$s" aria-hidden="true" role="dialog" aria-modal="true" aria-label="%5$s" tabindex="-1"%8$s>'
+			. '<button class="reformbox-close wp-lightbox-close-button close-button" type="button" aria-label="%6$s" style="fill: var(--reformbox-close-color, %9$s)">'
 			. '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="m13.06 12 6.47-6.47-1.06-1.06L12 10.94 5.53 4.47 4.47 5.53 10.94 12l-6.47 6.47 1.06 1.06L12 13.06l6.47 6.47 1.06-1.06L13.06 12Z"></path></svg>'
 			. '</button>'
 			. '<div class="reformbox-lightbox-container lightbox-image-container"><div class="reformbox-content">%7$s</div></div>'
@@ -492,20 +677,215 @@ class ReformBox {
 			esc_attr( $overlay_close ? 'true' : 'false' ),
 			esc_attr( $dialog_label ),
 			esc_attr__( 'Close', 'reformbox' ),
-			$content // Already rendered block HTML – escaped by core.
+			$content, // Already rendered block HTML – escaped by core.
+			'media' === $type ? '' : $this->get_dialog_style(), // Escaped there.
+			esc_attr( $icon_color )
 		);
 	}
 
 	/**
-	 * Add a trigger data-attribute to the first tag in block HTML.
+	 * Get the style attribute that gives a dialog the theme's colors.
+	 *
+	 * The text in a dialog has the theme's color, so on a fixed white card the
+	 * light text of a dark theme cannot be read. Core's image lightbox takes its
+	 * colors from the same place, and prints them in the markup too.
+	 *
+	 * The theme's background need not go with that text: the content can be in
+	 * white boxes on a dark page, and a gradient can cover the background color. So
+	 * the card stays white unless the text can be read better on the theme's color,
+	 * or on its gradient. For gray text, which can be read on white too, the headings
+	 * and links count as well. Light text without such a background gets a near
+	 * black card. Without a text color, such as in a theme without a theme.json, the
+	 * card is always white.
+	 *
+	 * @return string Escaped attribute with a space in front, or ''.
+	 */
+	private function get_dialog_style() {
+		if ( null !== $this->dialog_style_cache ) {
+			return $this->dialog_style_cache;
+		}
+		$this->dialog_style_cache = '';
+
+		$styles = wp_theme_has_theme_json() ? wp_get_global_styles() : array();
+		$text   = $styles['color']['text'] ?? '';
+
+		// Not a string when it refers to another value in the theme.json.
+		if ( ! is_string( $text ) || '' === $text ) {
+			return '';
+		}
+
+		// WP 7.1+ also has gradients in `background`, and prints those over the others.
+		$gradient = $styles['background']['gradient'] ?? '';
+		if ( empty( $gradient ) ) {
+			$gradient = $styles['color']['gradient'] ?? '';
+		}
+
+		$variables  = $this->get_theme_variables();
+		$text_color = $this->get_css_colors( $text, $variables )[0] ?? null;
+		$accents    = array();
+		foreach ( array( 'heading', 'link', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6' ) as $element ) {
+			$accents[] = $this->get_css_colors( $styles['elements'][ $element ]['color']['text'] ?? '', $variables )[0] ?? null;
+		}
+
+		// Near black only for text that is nearly as light as white: pale text, such as
+		// #bbb, can be the design of the site. So can #ccc, if the headings are dark.
+		$limit      = $this->can_all_be_read( $accents, array( array( 17, 17, 17, 1 ) ) ) ? 1.7 : 1.5;
+		$background = $this->get_lowest_contrast( $text_color, array( array( 255, 255, 255, 1 ) ) ) < $limit ? '#111111' : '#ffffff';
+		$color      = $styles['color']['background'] ?? '';
+		$below      = null;
+		if ( ! empty( $color ) && is_string( $color ) ) {
+			$colors = $this->get_css_colors( $color, $variables );
+			if ( $this->is_better_than_white( $colors, null, $text_color, $accents ) ) {
+				$background = $color;
+				$below      = $colors[0] ?? null;
+			}
+		}
+		$style = "--reformbox-dialog-background:{$background};--reformbox-dialog-color:{$text};";
+
+		if (
+			! empty( $gradient ) && is_string( $gradient )
+			&& $this->is_better_than_white( $this->get_css_colors( $gradient, $variables ), $below, $text_color, $accents )
+		) {
+			$style = "--reformbox-dialog-gradient:{$gradient};" . $style;
+		}
+
+		$this->dialog_style_cache = sprintf( ' style="%s"', esc_attr( $style ) );
+
+		return $this->dialog_style_cache;
+	}
+
+	/**
+	 * Whether the opening tag the processor is on shows nothing on the page. If so,
+	 * move the processor past what is inside it.
+	 *
+	 * Other plugins can put a `<style>`, a `<script>` and the like before a block,
+	 * or something with the `hidden` attribute, such as a video they hid. Nobody can
+	 * click them, so they cannot be the trigger, and they say nothing about the block.
+	 * Elements hidden by CSS, even in a `style` attribute, still count as shown.
+	 *
+	 * @param WP_HTML_Tag_Processor $processor   Processor on an opening tag.
+	 * @param bool                  $skip_hidden Whether the `hidden` attribute counts.
+	 * @return bool
+	 */
+	private function skip_unshown_tag( $processor, $skip_hidden = true ) {
+		$tag = (string) $processor->get_tag();
+		if ( in_array( $tag, array( 'LINK', 'META', 'SCRIPT', 'STYLE' ), true ) ) {
+			return true;
+		}
+
+		if (
+			'NOSCRIPT' !== $tag
+			&& 'TEMPLATE' !== $tag
+			&& ! ( $skip_hidden && null !== $processor->get_attribute( 'hidden' ) )
+		) {
+			return false;
+		}
+
+		/*
+		 * Only an <svg/> or a <math/> closes itself: the browser ignores the slash
+		 * in an HTML tag, such as <template/>.
+		 */
+		$closes_itself = in_array( $tag, array( 'MATH', 'SVG' ), true );
+
+		/*
+		 * Nothing inside to skip: a <br> or an <img> has no end tag, and the HTML
+		 * API reads an <iframe> or a <textarea> as one tag with what is inside.
+		 */
+		if (
+			WP_HTML_Processor::is_void( $tag )
+			|| in_array( $tag, array( 'IFRAME', 'NOEMBED', 'NOFRAMES', 'TEXTAREA', 'TITLE', 'XMP' ), true )
+			|| ( $closes_itself && $processor->has_self_closing_flag() )
+		) {
+			return true;
+		}
+
+		// The HTML API reads the tags inside, so skip to the matching end.
+		$processor->set_bookmark( 'reformbox-unshown' );
+		$depth = 1;
+		while (
+			$depth > 0
+			&& $processor->next_tag(
+				array(
+					'tag_name'    => $tag,
+					'tag_closers' => 'visit',
+				)
+			)
+		) {
+			if ( $processor->is_tag_closer() ) {
+				--$depth;
+			} elseif ( ! ( $closes_itself && $processor->has_self_closing_flag() ) ) {
+				++$depth;
+			}
+		}
+
+		/*
+		 * Without its end tag, as a <p> can be, only the tag is skipped. A
+		 * <template> or a <noscript> needs one, and the browser puts all that
+		 * follows inside it.
+		 */
+		if ( $depth > 0 && 'NOSCRIPT' !== $tag && 'TEMPLATE' !== $tag ) {
+			$processor->seek( 'reformbox-unshown' );
+		}
+		$processor->release_bookmark( 'reformbox-unshown' );
+
+		return true;
+	}
+
+	/**
+	 * Move to the next tag that shows on the page: see skip_unshown_tag().
+	 *
+	 * Comments and closing tags are skipped as by next_tag().
+	 *
+	 * @param WP_HTML_Tag_Processor $processor   Processor over block HTML.
+	 * @param bool                  $skip_hidden Whether the `hidden` attribute counts.
+	 * @return bool Whether such a tag was found.
+	 */
+	private function next_shown_tag( $processor, $skip_hidden = true ) {
+		while ( $processor->next_tag() ) {
+			if ( ! $this->skip_unshown_tag( $processor, $skip_hidden ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Move to the next video that shows on the page.
+	 *
+	 * One in a `<template>` or a `<noscript>` that another plugin added is not the
+	 * block's, nor one it hid with the `hidden` attribute: see skip_unshown_tag().
+	 * Here the attribute counts, as the trigger of a video is built anew: what the
+	 * plugin added after the video is only in the dialog.
+	 *
+	 * @param WP_HTML_Tag_Processor $processor Processor over block HTML.
+	 * @return bool Whether such a video was found.
+	 */
+	private function next_shown_video( $processor ) {
+		while ( $this->next_shown_tag( $processor ) ) {
+			if ( 'VIDEO' === $processor->get_tag() ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Add a trigger data-attribute to the first tag that shows in block HTML.
 	 *
 	 * @param string $html      Block HTML.
 	 * @param string $target_id Target lightbox ID.
 	 * @return string Modified HTML.
 	 */
 	private function add_trigger_attribute( $html, $target_id ) {
+		/*
+		 * The hidden attribute does not count: another plugin can hide the block
+		 * and add something after it, such as a link to log in, which must not
+		 * become the trigger. Which tag is the block's own is not known here.
+		 */
 		$processor = new WP_HTML_Tag_Processor( $html );
-		if ( ! $processor->next_tag() ) {
+		if ( ! $this->next_shown_tag( $processor, false ) ) {
 			return $html;
 		}
 
@@ -530,6 +910,25 @@ class ReformBox {
 	}
 
 	/**
+	 * Build the trigger for a split Group with nothing to preview: a button to go
+	 * into the Group's own wrapper.
+	 *
+	 * The button is the trigger, not the wrapper, so that no button ends up inside
+	 * another one. `wp-element-button` is core's class for the theme's button style.
+	 *
+	 * @param string $id Target lightbox ID.
+	 * @return string Button HTML.
+	 */
+	private function build_details_button( $id ) {
+		$button = sprintf(
+			'<button type="button" class="reformbox-details-trigger wp-element-button">%s</button>',
+			esc_html__( 'Open details', 'reformbox' )
+		);
+
+		return '<div>' . $this->add_trigger_attribute( $button, $id ) . '</div>';
+	}
+
+	/**
 	 * Extract wrapper tag attributes used for the lightweight video trigger.
 	 *
 	 * @param string $block_content Original video block HTML.
@@ -537,7 +936,7 @@ class ReformBox {
 	 */
 	private function get_video_trigger_wrapper( $block_content ) {
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( ! $processor->next_tag() ) {
+		if ( ! $this->next_shown_tag( $processor ) ) {
 			return array(
 				'tag'   => 'div',
 				'class' => '',
@@ -558,14 +957,67 @@ class ReformBox {
 	}
 
 	/**
-	 * Extract the figcaption HTML from a block, when present.
+	 * Extract the caption of the video that shows, when it has one.
 	 *
-	 * @param string $block_content Original block HTML.
-	 * @return string
+	 * Core puts it after the video, in the same figure. One in a `<template>` that
+	 * another plugin added is not the video's: see skip_unshown_tag().
+	 *
+	 * @param string $block_content Original video block HTML.
+	 * @return string The figcaption element.
 	 */
 	private function get_figcaption_html( $block_content ) {
-		if ( preg_match( '/<figcaption\b[^>]*>.*?<\/figcaption>/is', $block_content, $matches ) ) {
-			return $matches[0];
+		$tags = $this->create_span_processor( $block_content );
+		if ( ! $this->next_shown_video( $tags ) ) {
+			return '';
+		}
+
+		// Figures inside the video's figure, which ends at depth 0.
+		$depth = 0;
+		while ( $tags->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag = $tags->get_tag();
+			if ( $tags->is_tag_closer() ) {
+				if ( 'FIGURE' === $tag ) {
+					if ( 0 === $depth ) {
+						return '';
+					}
+					--$depth;
+				}
+				continue;
+			}
+
+			if ( $this->skip_unshown_tag( $tags ) ) {
+				continue;
+			}
+
+			if ( 'FIGURE' === $tag ) {
+				++$depth;
+			} elseif ( 'FIGCAPTION' === $tag && 0 === $depth ) {
+				$start = $tags->get_tag_span()->start;
+
+				/*
+				 * Captions inside the caption, which ends at depth 0. A template's
+				 * or noscript's content is skipped whole: an end tag in it does not
+				 * close the caption in the browser. Without the caption's own end
+				 * tag nothing is taken, as the part up to another one could leave
+				 * an element such as a template open after the poster and hide the
+				 * rest of the page.
+				 */
+				$captions = 0;
+				while ( $tags->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+					if ( ! $tags->is_tag_closer() ) {
+						if ( ! $this->skip_unshown_tag( $tags, false ) && 'FIGCAPTION' === $tags->get_tag() ) {
+							++$captions;
+						}
+					} elseif ( 'FIGCAPTION' === $tags->get_tag() ) {
+						if ( 0 === $captions ) {
+							$end = $tags->get_tag_span();
+							return substr( $block_content, $start, $end->start + $end->length - $start );
+						}
+						--$captions;
+					}
+				}
+				return '';
+			}
 		}
 
 		return '';
@@ -584,7 +1036,7 @@ class ReformBox {
 		}
 
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( $processor->next_tag( 'video' ) ) {
+		if ( $this->next_shown_video( $processor ) ) {
 			return (string) $processor->get_attribute( 'poster' );
 		}
 
@@ -626,7 +1078,7 @@ class ReformBox {
 	 */
 	private function prepare_video_lightbox_content( $block_content ) {
 		$processor = new WP_HTML_Tag_Processor( $block_content );
-		if ( ! $processor->next_tag( 'video' ) ) {
+		if ( ! $this->next_shown_video( $processor ) ) {
 			return $block_content;
 		}
 
@@ -787,11 +1239,14 @@ class ReformBox {
 			$this->open_container = null;
 		}
 
-		return $html;
+		return str_replace( array( self::CONTENT_START, self::CONTENT_END ), '', $html );
 	}
 
 	/**
 	 * Build the trigger and overlay for an enabled Group.
+	 *
+	 * In split mode, what other plugins added around the Group stays in the page
+	 * only: the dialog gets a copy of the wrapper with the Modal content.
 	 *
 	 * @param string $block_content Rendered block content.
 	 * @param array  $block         Parsed block data.
@@ -802,6 +1257,28 @@ class ReformBox {
 			return $block_content;
 		}
 
+		$is_split = 'split' === $this->get_reformbox_mode( $block['attrs'] );
+		$frame    = null;
+		$preview  = '';
+		$modal    = '';
+		if ( $is_split && ! empty( $block['innerBlocks'] ) ) {
+			$frame = $this->get_split_frame( $block_content );
+			if ( null === $frame ) {
+				// Replaced by another plugin, for example with a notice for members only.
+				return $block_content;
+			}
+
+			$slots   = $this->render_split_slots( $block );
+			$preview = $slots['preview'];
+			$modal   = $slots['modal'];
+		}
+
+		// Without content for either slot, all there can be to show is the Group itself.
+		$is_whole = '' === $preview && '' === $modal;
+		if ( $is_split && $is_whole && $this->is_blank_block( $block, $block_content ) ) {
+			return $block_content;
+		}
+
 		$id = $this->get_reformbox_id( $block['attrs'] );
 		if ( '' === $id ) {
 			return $block_content;
@@ -809,20 +1286,19 @@ class ReformBox {
 
 		$this->enqueue_frontend();
 
-		$mode           = $this->get_reformbox_mode( $block['attrs'] );
-		$trigger_source = $block_content;
-		$overlay_source = $block_content;
-
-		if ( 'split' === $mode ) {
-			$split_content  = $this->build_split_group_content( $block_content, $block );
-			$trigger_source = $split_content['preview'];
-			$overlay_source = $split_content['modal'];
+		if ( $is_whole ) {
+			$trigger_content = $this->add_trigger_attribute( $block_content, $id );
+			$dialog_content  = $block_content;
+		} else {
+			// Nothing to preview: that content was meant for the dialog only.
+			$trigger_content = '' === $preview
+				? $frame['open'] . $this->build_details_button( $id ) . $frame['after']
+				: $this->add_trigger_attribute( $frame['open'] . $preview . $frame['after'], $id );
+			$trigger_content = $frame['before'] . $trigger_content;
+			$dialog_content  = $frame['dialog_open'] . ( '' === $modal ? $preview : $modal ) . $frame['dialog_close'];
 		}
 
-		$trigger_content = $this->add_trigger_attribute( $trigger_source, $id );
-		$overlay_content = $this->get_lightbox_overlay( $overlay_source, $id, $block['attrs'] );
-
-		return $trigger_content . $overlay_content;
+		return $trigger_content . $this->get_lightbox_overlay( $dialog_content, $id, $block['attrs'] );
 	}
 
 	/**
@@ -834,6 +1310,15 @@ class ReformBox {
 	 */
 	public function render_video_block( $block_content, $block ) {
 		if ( ! empty( $block['attrs']['reformboxEnabled'] ) && ! $this->is_empty_output( $block_content ) ) {
+			/*
+			 * Without a video another plugin has put something else in its place,
+			 * for example a notice for members only. A poster from the attributes
+			 * must not show instead.
+			 */
+			if ( ! $this->next_shown_video( new WP_HTML_Tag_Processor( $block_content ) ) ) {
+				return $block_content;
+			}
+
 			if ( '' === $this->get_video_poster_url( $block_content, $block['attrs'] ?? array() ) ) {
 				return $block_content;
 			}
@@ -1198,10 +1683,10 @@ class ReformBox {
 	 * The blend is rounded toward that worst case, as the browser paints whole
 	 * 8-bit values. Whichever of the two keeps more contrast is used; when
 	 * neither reaches 3:1 (a faint or mid-tone background) this returns '' and
-	 * the buttons keep the color they have with the default background (as in
-	 * 0.3.5): the theme's text color for core's buttons, the theme's `contrast`
-	 * preset or ReformBox's #111 for the ReformBox close button. At full opacity both measure the color
-	 * itself, so it picks whichever contrasts more with it.
+	 * the buttons get the color they had in 0.3.5: the theme's text color for
+	 * core's buttons, the theme's `contrast` preset or ReformBox's #111 for the
+	 * ReformBox close button. At full opacity both measure the color itself, so it
+	 * picks whichever contrasts more with it.
 	 *
 	 * @param string $hex     Background hex color.
 	 * @param int    $opacity Background opacity percentage.
@@ -1257,6 +1742,177 @@ class ReformBox {
 	 */
 	private function get_contrast_ratio( $first, $second ) {
 		return ( max( $first, $second ) + 0.05 ) / ( min( $first, $second ) + 0.05 );
+	}
+
+	/**
+	 * Whether a dialog can be read better on a background of the theme than on white.
+	 *
+	 * @param array[]    $background Color of the background, or those of a gradient.
+	 * @param array|null $below      See get_lowest_contrast().
+	 * @param array|null $text       Color of the text, or null if unknown.
+	 * @param array[]    $accents    Colors of the headings and links, null if unknown.
+	 * @return bool
+	 */
+	private function is_better_than_white( $background, $below, $text, $accents ) {
+		$contrast = $this->get_lowest_contrast( $text, $background, $below );
+
+		// Text in an unknown color is taken to go with the theme's background.
+		if ( null === $text ) {
+			return $contrast > 0;
+		}
+
+		$on_white = $this->get_lowest_contrast( $text, array( array( 255, 255, 255, 1 ) ) );
+		if ( $contrast <= max( 2, $on_white ) ) {
+			return false;
+		}
+
+		// Gray text can be read on white and on black. The headings and links tell which
+		// is meant.
+		return $on_white < 2 || $this->can_all_be_read( $accents, $background, $below );
+	}
+
+	/**
+	 * Whether headings and links can be read on a background. Unknown colors pass.
+	 *
+	 * @param array[]    $accents    Their colors, null if unknown.
+	 * @param array[]    $background See get_lowest_contrast().
+	 * @param array|null $below      See get_lowest_contrast().
+	 * @return bool
+	 */
+	private function can_all_be_read( $accents, $background, $below = null ) {
+		foreach ( $accents as $accent ) {
+			if ( $this->get_lowest_contrast( $accent, $background, $below ) < 3 ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Get the lowest contrast ratio of text with the colors of a background.
+	 *
+	 * @param array|null $text       Color of the text, or null if unknown.
+	 * @param array[]    $background Color of the background, or those of a gradient.
+	 * @param array|null $below      Opaque color below the background, or null if unknown.
+	 * @return float 1 to 21, 3 if a color is unknown, or 0 if something unknown shows
+	 *               through the background.
+	 */
+	private function get_lowest_contrast( $text, $background, $below = null ) {
+		$ratios = array();
+
+		foreach ( $background as $color ) {
+			if ( $color[3] < 1 ) {
+				if ( null === $below ) {
+					return 0;
+				}
+				$color = $this->blend_colors( $color, $below );
+			}
+			if ( null !== $text ) {
+				$ratios[] = $this->get_contrast_ratio(
+					$this->get_relative_luminance( $this->blend_colors( $text, $color ) ),
+					$this->get_relative_luminance( $color )
+				);
+			}
+		}
+
+		return $ratios ? min( $ratios ) : 3;
+	}
+
+	/**
+	 * Blend a color over an opaque one.
+	 *
+	 * @param array<int|float> $color Red, green and blue, 0 to 255, and alpha, 0 to 1.
+	 * @param array<int|float> $below The same for the opaque color.
+	 * @return array<int|float> The same for the result.
+	 */
+	private function blend_colors( $color, $below ) {
+		$blended = array();
+
+		for ( $index = 0; $index < 3; $index++ ) {
+			$blended[] = $color[3] * $color[ $index ] + ( 1 - $color[3] ) * $below[ $index ];
+		}
+		$blended[] = 1;
+
+		return $blended;
+	}
+
+	/**
+	 * Get the values of the theme's CSS variables, such as its color presets.
+	 *
+	 * @return array<string,string> Values by `var(--name)`.
+	 */
+	private function get_theme_variables() {
+		$variables = array();
+
+		preg_match_all( '/(--wp--[\w-]+):([^;}]+)/', wp_get_global_stylesheet( array( 'variables' ) ), $matches, PREG_SET_ORDER );
+		foreach ( $matches as $match ) {
+			// Those of the page come first. A block can have others for itself.
+			$variables += array( "var({$match[1]})" => trim( $match[2] ) );
+		}
+
+		return $variables;
+	}
+
+	/**
+	 * Find the colors in a CSS value, such as a color or a gradient.
+	 *
+	 * Only hex colors, rgb() and a few names are known. Others, such as oklch(), are
+	 * left out.
+	 *
+	 * @param string|array         $value     CSS value. None if it refers to another value.
+	 * @param array<string,string> $variables See get_theme_variables().
+	 * @return array[] Red, green and blue, 0 to 255, and alpha, 0 to 1, of each color.
+	 */
+	private function get_css_colors( $value, $variables ) {
+		if ( ! is_string( $value ) ) {
+			return array();
+		}
+
+		$names = array(
+			'black'       => '#000',
+			'transparent' => '#0000',
+			'white'       => '#fff',
+		);
+
+		// A preset can refer to others. Core's `resolve-variables` does not follow
+		// those, and loses colors where there is no space between two variables.
+		for ( $depth = 0; $depth < 3; $depth++ ) {
+			$value = strtr( $value, $variables );
+		}
+
+		// Leave out other functions with all they hold: `color-mix(in srgb, #000, #fff)`.
+		$value = preg_replace( '/(?<![\w-])(?!rgba?\(|[a-z-]+-gradient\()[a-z][\w-]*(\((?:[^()]++|(?1))*\))/i', '', $value );
+
+		preg_match_all(
+			'/(?<![\w-])(?:#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})|rgba?\((?:[\s,\/]*[\d.]++%?){3,4}\s*\)|' . implode( '|', array_keys( $names ) ) . ')(?![\w-])/i',
+			(string) $value,
+			$matches
+		);
+
+		$colors = array();
+		foreach ( $matches[0] as $color ) {
+			$color    = $names[ strtolower( $color ) ] ?? $color;
+			$channels = array();
+
+			// Both add an opaque alpha at the end, which is one too many if there is an alpha.
+			if ( '#' === $color[0] ) {
+				$hex      = substr( $color, 1 );
+				$hex      = strlen( $hex ) < 5 ? preg_replace( '/./', '$0$0', $hex ) : $hex;
+				$channels = array_map( 'hexdec', str_split( $hex . 'ff', 2 ) );
+
+				$channels[3] /= 255;
+			} else {
+				preg_match_all( '/([\d.]+)(%?)/', $color . ' 1', $numbers, PREG_SET_ORDER );
+				foreach ( $numbers as $index => $number ) {
+					$most       = $index < 3 ? 255 : 1;
+					$channels[] = min( $most, (float) $number[1] * ( '%' === $number[2] ? $most / 100 : 1 ) );
+				}
+			}
+			$colors[] = array_slice( $channels, 0, 4 );
+		}
+
+		return $colors;
 	}
 
 	/**
@@ -1334,7 +1990,7 @@ class ReformBox {
 			$overlay_alpha      = $this->get_opacity_alpha( $overlay_opacity );
 			$overlay_icon_color = $this->get_overlay_icon_color( $overlay_color, $overlay_opacity );
 
-			// Without the variable, the close button keeps its default color.
+			// Without the variable, the close button has the theme's `contrast` color.
 			if ( '' !== $overlay_icon_color ) {
 				$reformbox_css = sprintf( '.reformbox-overlay{--reformbox-close-color:%s}', $overlay_icon_color );
 			}

@@ -83,6 +83,93 @@ function getGroupSlotFromAttributes( attributes = {} ) {
 	return REFORMBOX_SLOT_NONE;
 }
 
+// Styles that show only with text. Any other style can show without.
+const PLAIN_STYLES = [
+	'color',
+	'elements',
+	'layout',
+	'position',
+	'spacing',
+	'typography',
+];
+
+/**
+ * Whether a block shows nothing on the page.
+ *
+ * Mirrors is_blank_block() and is_plain_block() in PHP: only paragraphs and
+ * Groups can be blank, if they have no text or media and no look of their own.
+ *
+ * @param {Object} block Block.
+ * @return {boolean} Whether the block is blank.
+ */
+function isBlankBlock( block ) {
+	const { name, attributes, innerBlocks } = block;
+	const { metadata, style = {} } = attributes;
+
+	// Hidden in the editor (WP 6.9+).
+	if ( metadata?.blockVisibility === false ) {
+		return true;
+	}
+
+	if (
+		attributes.className ||
+		attributes.backgroundColor ||
+		attributes.gradient ||
+		attributes.borderColor ||
+		style.color?.background ||
+		style.color?.gradient ||
+		Object.keys( style ).some( ( key ) => ! PLAIN_STYLES.includes( key ) )
+	) {
+		return false;
+	}
+
+	if ( name === 'core/group' ) {
+		return innerBlocks.every( isBlankBlock );
+	}
+
+	// The text of a paragraph with a binding comes from somewhere else.
+	if ( name !== 'core/paragraph' || metadata?.bindings ) {
+		return false;
+	}
+
+	const content = String( attributes.content ?? '' );
+
+	return ! /[^\s\p{Cf}]/u.test( content.replace( /<br[^>]*>|&nbsp;/g, '' ) );
+}
+
+/**
+ * Which slot of a split Group gets no content, if any.
+ *
+ * Mirrors render_split_slots() in PHP: a child Group without a slot
+ * counts for both, a child that is not a Group counts as Preview, and a
+ * blank child counts for neither. Without any other child, nothing is
+ * missing yet: there is no lightbox on the page.
+ *
+ * @param {Object[]} innerBlocks Direct children of the split Group.
+ * @return {?string} The missing slot, or null.
+ */
+function getMissingSplitSlot( innerBlocks ) {
+	if ( innerBlocks.every( isBlankBlock ) ) {
+		return null;
+	}
+
+	const slots = innerBlocks
+		.filter( ( block ) => ! isBlankBlock( block ) )
+		.map( ( { name, attributes } ) =>
+			name === 'core/group'
+				? getGroupSlotFromAttributes( attributes )
+				: REFORMBOX_SLOT_PREVIEW
+		);
+
+	if ( slots.every( ( slot ) => slot === REFORMBOX_SLOT_PREVIEW ) ) {
+		return REFORMBOX_SLOT_MODAL;
+	}
+
+	return slots.every( ( slot ) => slot === REFORMBOX_SLOT_MODAL )
+		? REFORMBOX_SLOT_PREVIEW
+		: null;
+}
+
 function findParentContainerInfo( select, clientId ) {
 	const { getBlock, getBlockParents } = select( 'core/block-editor' );
 	const parentClientIds = getBlockParents( clientId );
@@ -240,37 +327,24 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 			isInheritedFromParentContainer &&
 			parentIsSplitContainer &&
 			! isDirectChildOfParentContainer;
-		const splitContainerHasModalSlot = useSelect(
+		const missingSplitSlot = useSelect(
 			( select ) => {
 				if (
 					! isContainer ||
 					! attributes.reformboxEnabled ||
 					containerMode !== REFORMBOX_MODE_SPLIT
 				) {
-					return true;
+					return null;
 				}
 
 				const { getBlock } = select( 'core/block-editor' );
 				const currentBlock = getBlock( clientId );
 
 				if ( ! currentBlock ) {
-					return true;
+					return null;
 				}
 
-				return currentBlock.innerBlocks.some( ( innerBlock ) => {
-					if ( innerBlock.name !== 'core/group' ) {
-						return false;
-					}
-
-					const innerSlot = getGroupSlotFromAttributes(
-						innerBlock.attributes
-					);
-
-					return (
-						innerSlot === REFORMBOX_SLOT_MODAL ||
-						innerSlot === REFORMBOX_SLOT_NONE
-					);
-				} );
+				return getMissingSplitSlot( currentBlock.innerBlocks );
 			},
 			[
 				attributes.reformboxEnabled,
@@ -280,9 +354,9 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 			]
 		);
 		const showSplitModalWarning =
-			showModeControl &&
-			containerMode === REFORMBOX_MODE_SPLIT &&
-			! splitContainerHasModalSlot;
+			showModeControl && missingSplitSlot === REFORMBOX_SLOT_MODAL;
+		const showSplitPreviewWarning =
+			showModeControl && missingSplitSlot === REFORMBOX_SLOT_PREVIEW;
 		const duplicateReformBoxOwnerClientId = useSelect(
 			( select ) => {
 				if (
@@ -528,7 +602,16 @@ const withReformBoxControls = createHigherOrderComponent( ( BlockEdit ) => {
 						{ showSplitModalWarning && (
 							<p className="reformbox-editor-warning">
 								{ __(
-									'No child Group is assigned to "Modal". Unassigned child Groups (None) and Preview content will be used in the modal.',
+									'No child Group with content is assigned to "Modal". Unassigned child Groups (None) and Preview content will be used in the modal.',
+									'reformbox'
+								) }
+							</p>
+						) }
+
+						{ showSplitPreviewWarning && (
+							<p className="reformbox-editor-warning">
+								{ __(
+									'There is nothing to show as the preview. The page will show only an "Open details" button that opens the modal.',
 									'reformbox'
 								) }
 							</p>
