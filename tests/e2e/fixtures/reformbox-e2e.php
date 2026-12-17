@@ -360,13 +360,40 @@ $reformbox_e2e_colors = array(
 	'boxed-gray' => array(
 		'background' => '#000000',
 		'text'       => '#777777',
-		'heading'    => '#112233',
+		'elements'   => array( 'heading' => '#112233' ),
 	),
-	// The same gray in a dark theme.
+	// The same with headings between 2:1 and 3:1, and where only the links or one
+	// level of the headings cannot be read on the dark color.
+	'boxed-gray-heading' => array(
+		'background' => '#000000',
+		'text'       => '#777777',
+		'elements'   => array( 'heading' => '#444444' ),
+	),
+	'boxed-gray-link' => array(
+		'background' => '#222222',
+		'text'       => '#888888',
+		'elements'   => array( 'link' => '#0b5394' ),
+	),
+	'boxed-gray-h2' => array(
+		'background' => '#111111',
+		'text'       => '#888888',
+		'elements'   => array( 'h2' => '#222222' ),
+	),
+	// Such a gray in a dark theme.
 	'gray'     => array(
 		'background' => 'var:preset|color|base',
 		'text'       => '#8a8a8a',
-		'heading'    => '#ffffff',
+		'elements'   => array(
+			'heading' => '#ffffff',
+			'link'    => '#8ab4f8',
+			'h1'      => 'var:preset|color|contrast',
+		),
+	),
+	// Light text cannot be read on white, so the headings do not count.
+	'light-text-headings' => array(
+		'background' => '#102030',
+		'text'       => '#f0e0d0',
+		'elements'   => array( 'heading' => '#333333' ),
 	),
 	// Pale, but the same on the page: the design of the site.
 	'pale'     => array(
@@ -379,6 +406,16 @@ $reformbox_e2e_colors = array(
 	'light-text' => array(
 		'background' => '',
 		'text'       => '#f0e0d0',
+	),
+	'light-text-gray' => array(
+		'background' => '',
+		'text'       => '#cccccc',
+	),
+	// Here the headings are dark, so this is the design of the site too.
+	'pale-headings' => array(
+		'background' => '#ffffff',
+		'text'       => '#cccccc',
+		'elements'   => array( 'heading' => '#112233' ),
 	),
 	'light-text-transparent' => array(
 		'background' => '#10203080',
@@ -414,6 +451,10 @@ if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-c
 	add_filter(
 		'wp_theme_json_data_theme',
 		static function ( $theme_json ) use ( $reformbox_e2e_color ) {
+			$reformbox_e2e_elements = array();
+			foreach ( $reformbox_e2e_color['elements'] ?? array() as $reformbox_e2e_name => $reformbox_e2e_value ) {
+				$reformbox_e2e_elements[ $reformbox_e2e_name ] = array( 'color' => array( 'text' => $reformbox_e2e_value ) );
+			}
 			return $theme_json->update_with(
 				array(
 					'version'  => 2,
@@ -451,8 +492,10 @@ if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-c
 						),
 					),
 					'styles'   => array_merge(
-						array( 'color' => array_diff_key( $reformbox_e2e_color, array( 'heading' => true ) ) ),
-						isset( $reformbox_e2e_color['heading'] ) ? array( 'elements' => array( 'heading' => array( 'color' => array( 'text' => $reformbox_e2e_color['heading'] ) ) ) ) : array(),
+						array(
+							'color'    => array_diff_key( $reformbox_e2e_color, array( 'elements' => true ) ),
+							'elements' => $reformbox_e2e_elements,
+						),
 						'gradient-71' === $_GET['reformbox-e2e-colors'] ? array( 'background' => array( 'gradient' => 'linear-gradient(90deg, #000000 0%, #222222 100%)' ) ) : array()
 					),
 				)

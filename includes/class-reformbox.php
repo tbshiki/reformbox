@@ -693,9 +693,10 @@ class ReformBox {
 	 * The theme's background need not go with that text: the content can be in
 	 * white boxes on a dark page, and a gradient can cover the background color. So
 	 * the card stays white unless the text can be read better on the theme's color,
-	 * or on its gradient. Light text without such a background gets a near black
-	 * card. Without a text color, such as in a theme without a theme.json, the card
-	 * is always white.
+	 * or on its gradient. For gray text, which can be read on white too, the headings
+	 * and links count as well. Light text without such a background gets a near
+	 * black card. Without a text color, such as in a theme without a theme.json, the
+	 * card is always white.
 	 *
 	 * @return string Escaped attribute with a space in front, or ''.
 	 */
@@ -719,20 +720,22 @@ class ReformBox {
 			$gradient = $styles['color']['gradient'] ?? '';
 		}
 
-		$heading = $styles['elements']['heading']['color']['text'] ?? '';
-		$color   = $styles['color']['background'] ?? '';
+		$variables  = $this->get_theme_variables();
+		$text_color = $this->get_css_colors( $text, $variables )[0] ?? null;
+		$accents    = array();
+		foreach ( array( 'heading', 'link', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6' ) as $element ) {
+			$accents[] = $this->get_css_colors( $styles['elements'][ $element ]['color']['text'] ?? '', $variables )[0] ?? null;
+		}
 
-		$variables     = $this->get_theme_variables();
-		$text_color    = $this->get_css_colors( $text, $variables )[0] ?? null;
-		$heading_color = $this->get_css_colors( $heading, $variables )[0] ?? null;
-
-		// Near black only for text that is as good as white: pale text on white, such as
-		// #bbb, can be the design of the site.
-		$background = $this->get_lowest_contrast( $text_color, array( array( 255, 255, 255, 1 ) ) ) < 1.5 ? '#111111' : '#ffffff';
+		// Near black only for text that is nearly as light as white: pale text, such as
+		// #bbb, can be the design of the site. So can #ccc, if the headings are dark.
+		$limit      = $this->can_all_be_read( $accents, array( array( 17, 17, 17, 1 ) ) ) ? 1.7 : 1.5;
+		$background = $this->get_lowest_contrast( $text_color, array( array( 255, 255, 255, 1 ) ) ) < $limit ? '#111111' : '#ffffff';
+		$color      = $styles['color']['background'] ?? '';
 		$below      = null;
 		if ( ! empty( $color ) && is_string( $color ) ) {
 			$colors = $this->get_css_colors( $color, $variables );
-			if ( $this->is_better_than_white( $colors, null, $text_color, $heading_color ) ) {
+			if ( $this->is_better_than_white( $colors, null, $text_color, $accents ) ) {
 				$background = $color;
 				$below      = $colors[0] ?? null;
 			}
@@ -741,7 +744,7 @@ class ReformBox {
 
 		if (
 			! empty( $gradient ) && is_string( $gradient )
-			&& $this->is_better_than_white( $this->get_css_colors( $gradient, $variables ), $below, $text_color, $heading_color )
+			&& $this->is_better_than_white( $this->get_css_colors( $gradient, $variables ), $below, $text_color, $accents )
 		) {
 			$style = "--reformbox-dialog-gradient:{$gradient};" . $style;
 		}
@@ -1747,10 +1750,10 @@ class ReformBox {
 	 * @param array[]    $background Color of the background, or those of a gradient.
 	 * @param array|null $below      See get_lowest_contrast().
 	 * @param array|null $text       Color of the text, or null if unknown.
-	 * @param array|null $heading    Color of headings, or null if unknown.
+	 * @param array[]    $accents    Colors of the headings and links, null if unknown.
 	 * @return bool
 	 */
-	private function is_better_than_white( $background, $below, $text, $heading ) {
+	private function is_better_than_white( $background, $below, $text, $accents ) {
 		$contrast = $this->get_lowest_contrast( $text, $background, $below );
 
 		// Text in an unknown color is taken to go with the theme's background.
@@ -1763,8 +1766,27 @@ class ReformBox {
 			return false;
 		}
 
-		// Gray text can be read on white and on black. The headings tell which is meant.
-		return $on_white < 2 || $this->get_lowest_contrast( $heading, $background, $below ) >= 2;
+		// Gray text can be read on white and on black. The headings and links tell which
+		// is meant.
+		return $on_white < 2 || $this->can_all_be_read( $accents, $background, $below );
+	}
+
+	/**
+	 * Whether headings and links can be read on a background. Unknown colors pass.
+	 *
+	 * @param array[]    $accents    Their colors, null if unknown.
+	 * @param array[]    $background See get_lowest_contrast().
+	 * @param array|null $below      See get_lowest_contrast().
+	 * @return bool
+	 */
+	private function can_all_be_read( $accents, $background, $below = null ) {
+		foreach ( $accents as $accent ) {
+			if ( $this->get_lowest_contrast( $accent, $background, $below ) < 3 ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
