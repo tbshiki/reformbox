@@ -4,7 +4,7 @@ Tags: lightbox, modal, gutenberg, blocks, popup
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.7
+Stable tag: 0.3.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,7 +87,7 @@ The same settings screen is also linked from the plugin row action (`Plugins > R
 * When another plugin puts something else in the place of a video, such as a notice for members only, only that is shown, also when the plugin keeps the video in the page with the hidden attribute. Before, some videos still showed their poster image
 * A video caption that contains a figure with its own caption, or a template tag with one, is now shown in full under the poster. Before, it was cut short, which could hide the rest of the page
 * An empty paragraph or an empty Group in a split Group no longer counts as its preview or its modal content. Before, one left in the Group could make the page show nothing to click. If there is no content at all, there is no lightbox
-* The lightbox of Groups and paragraphs now has the theme's background and text colors, if the theme sets both in its theme.json or its styles. Before, its card was always white, and the light text of a dark theme could not be read on it
+* The lightbox of Groups and paragraphs now has the theme's background if the theme's text can be read better on it than on white, as in dark themes. Before, its card was always white, and the light text of a dark theme could not be read on it
 * With the default overlay background, the close button is now black. Before, it had a color of the theme, which could not be seen in many dark themes
 * On phones and other narrow screens, the lightbox of a long Group or paragraph now starts below the close button. Before, the button lay over its top edge, where it could be hard to see
 

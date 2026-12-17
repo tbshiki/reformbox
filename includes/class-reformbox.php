@@ -690,24 +690,66 @@ class ReformBox {
 	 * light text of a dark theme cannot be read. Core's image lightbox takes its
 	 * colors from the same place, and prints them in the markup too.
 	 *
-	 * Both or neither: one of them alone can be as hard to read. Without them, such
-	 * as in a theme without a theme.json, the card stays white.
+	 * The theme's background need not go with that text: the content can be in
+	 * white boxes on a dark page, and a gradient can cover the background color. So
+	 * the card stays white unless the text can be read better on the theme's color,
+	 * or on its gradient. For gray text, which can be read on white too, the headings
+	 * and links count as well. Light text without such a background gets a near
+	 * black card. Without a text color, such as in a theme without a theme.json, the
+	 * card is always white.
 	 *
 	 * @return string Escaped attribute with a space in front, or ''.
 	 */
 	private function get_dialog_style() {
-		if ( null === $this->dialog_style_cache ) {
-			$colors     = wp_theme_has_theme_json() ? wp_get_global_styles( array( 'color' ) ) : array();
-			$background = $colors['background'] ?? '';
-			$text       = $colors['text'] ?? '';
-
-			// Not a string when it refers to another value in the theme.json.
-			$has_both = is_string( $background ) && is_string( $text ) && '' !== $background && '' !== $text;
-
-			$this->dialog_style_cache = $has_both
-				? sprintf( ' style="--reformbox-dialog-background:%1$s;--reformbox-dialog-color:%2$s"', esc_attr( $background ), esc_attr( $text ) )
-				: '';
+		if ( null !== $this->dialog_style_cache ) {
+			return $this->dialog_style_cache;
 		}
+		$this->dialog_style_cache = '';
+
+		$styles = wp_theme_has_theme_json() ? wp_get_global_styles() : array();
+		$text   = $styles['color']['text'] ?? '';
+
+		// Not a string when it refers to another value in the theme.json.
+		if ( ! is_string( $text ) || '' === $text ) {
+			return '';
+		}
+
+		// WP 7.1+ also has gradients in `background`, and prints those over the others.
+		$gradient = $styles['background']['gradient'] ?? '';
+		if ( empty( $gradient ) ) {
+			$gradient = $styles['color']['gradient'] ?? '';
+		}
+
+		$variables  = $this->get_theme_variables();
+		$text_color = $this->get_css_colors( $text, $variables )[0] ?? null;
+		$accents    = array();
+		foreach ( array( 'heading', 'link', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6' ) as $element ) {
+			$accents[] = $this->get_css_colors( $styles['elements'][ $element ]['color']['text'] ?? '', $variables )[0] ?? null;
+		}
+
+		// Near black only for text that is nearly as light as white: pale text, such as
+		// #bbb, can be the design of the site. So can #ccc, if the headings are dark.
+		$limit      = $this->can_all_be_read( $accents, array( array( 17, 17, 17, 1 ) ) ) ? 1.7 : 1.5;
+		$background = $this->get_lowest_contrast( $text_color, array( array( 255, 255, 255, 1 ) ) ) < $limit ? '#111111' : '#ffffff';
+		$color      = $styles['color']['background'] ?? '';
+		$below      = null;
+		if ( ! empty( $color ) && is_string( $color ) ) {
+			$colors = $this->get_css_colors( $color, $variables );
+			if ( $this->is_better_than_white( $colors, null, $text_color, $accents ) ) {
+				$background = $color;
+				$below      = $colors[0] ?? null;
+			}
+		}
+		$style = "--reformbox-dialog-background:{$background};--reformbox-dialog-color:{$text};";
+
+		if (
+			! empty( $gradient ) && is_string( $gradient )
+			&& $this->is_better_than_white( $this->get_css_colors( $gradient, $variables ), $below, $text_color, $accents )
+		) {
+			$style = "--reformbox-dialog-gradient:{$gradient};" . $style;
+		}
+
+		$this->dialog_style_cache = sprintf( ' style="%s"', esc_attr( $style ) );
 
 		return $this->dialog_style_cache;
 	}
@@ -1700,6 +1742,177 @@ class ReformBox {
 	 */
 	private function get_contrast_ratio( $first, $second ) {
 		return ( max( $first, $second ) + 0.05 ) / ( min( $first, $second ) + 0.05 );
+	}
+
+	/**
+	 * Whether a dialog can be read better on a background of the theme than on white.
+	 *
+	 * @param array[]    $background Color of the background, or those of a gradient.
+	 * @param array|null $below      See get_lowest_contrast().
+	 * @param array|null $text       Color of the text, or null if unknown.
+	 * @param array[]    $accents    Colors of the headings and links, null if unknown.
+	 * @return bool
+	 */
+	private function is_better_than_white( $background, $below, $text, $accents ) {
+		$contrast = $this->get_lowest_contrast( $text, $background, $below );
+
+		// Text in an unknown color is taken to go with the theme's background.
+		if ( null === $text ) {
+			return $contrast > 0;
+		}
+
+		$on_white = $this->get_lowest_contrast( $text, array( array( 255, 255, 255, 1 ) ) );
+		if ( $contrast <= max( 2, $on_white ) ) {
+			return false;
+		}
+
+		// Gray text can be read on white and on black. The headings and links tell which
+		// is meant.
+		return $on_white < 2 || $this->can_all_be_read( $accents, $background, $below );
+	}
+
+	/**
+	 * Whether headings and links can be read on a background. Unknown colors pass.
+	 *
+	 * @param array[]    $accents    Their colors, null if unknown.
+	 * @param array[]    $background See get_lowest_contrast().
+	 * @param array|null $below      See get_lowest_contrast().
+	 * @return bool
+	 */
+	private function can_all_be_read( $accents, $background, $below = null ) {
+		foreach ( $accents as $accent ) {
+			if ( $this->get_lowest_contrast( $accent, $background, $below ) < 3 ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Get the lowest contrast ratio of text with the colors of a background.
+	 *
+	 * @param array|null $text       Color of the text, or null if unknown.
+	 * @param array[]    $background Color of the background, or those of a gradient.
+	 * @param array|null $below      Opaque color below the background, or null if unknown.
+	 * @return float 1 to 21, 3 if a color is unknown, or 0 if something unknown shows
+	 *               through the background.
+	 */
+	private function get_lowest_contrast( $text, $background, $below = null ) {
+		$ratios = array();
+
+		foreach ( $background as $color ) {
+			if ( $color[3] < 1 ) {
+				if ( null === $below ) {
+					return 0;
+				}
+				$color = $this->blend_colors( $color, $below );
+			}
+			if ( null !== $text ) {
+				$ratios[] = $this->get_contrast_ratio(
+					$this->get_relative_luminance( $this->blend_colors( $text, $color ) ),
+					$this->get_relative_luminance( $color )
+				);
+			}
+		}
+
+		return $ratios ? min( $ratios ) : 3;
+	}
+
+	/**
+	 * Blend a color over an opaque one.
+	 *
+	 * @param array<int|float> $color Red, green and blue, 0 to 255, and alpha, 0 to 1.
+	 * @param array<int|float> $below The same for the opaque color.
+	 * @return array<int|float> The same for the result.
+	 */
+	private function blend_colors( $color, $below ) {
+		$blended = array();
+
+		for ( $index = 0; $index < 3; $index++ ) {
+			$blended[] = $color[3] * $color[ $index ] + ( 1 - $color[3] ) * $below[ $index ];
+		}
+		$blended[] = 1;
+
+		return $blended;
+	}
+
+	/**
+	 * Get the values of the theme's CSS variables, such as its color presets.
+	 *
+	 * @return array<string,string> Values by `var(--name)`.
+	 */
+	private function get_theme_variables() {
+		$variables = array();
+
+		preg_match_all( '/(--wp--[\w-]+):([^;}]+)/', wp_get_global_stylesheet( array( 'variables' ) ), $matches, PREG_SET_ORDER );
+		foreach ( $matches as $match ) {
+			// Those of the page come first. A block can have others for itself.
+			$variables += array( "var({$match[1]})" => trim( $match[2] ) );
+		}
+
+		return $variables;
+	}
+
+	/**
+	 * Find the colors in a CSS value, such as a color or a gradient.
+	 *
+	 * Only hex colors, rgb() and a few names are known. Others, such as oklch(), are
+	 * left out.
+	 *
+	 * @param string|array         $value     CSS value. None if it refers to another value.
+	 * @param array<string,string> $variables See get_theme_variables().
+	 * @return array[] Red, green and blue, 0 to 255, and alpha, 0 to 1, of each color.
+	 */
+	private function get_css_colors( $value, $variables ) {
+		if ( ! is_string( $value ) ) {
+			return array();
+		}
+
+		$names = array(
+			'black'       => '#000',
+			'transparent' => '#0000',
+			'white'       => '#fff',
+		);
+
+		// A preset can refer to others. Core's `resolve-variables` does not follow
+		// those, and loses colors where there is no space between two variables.
+		for ( $depth = 0; $depth < 3; $depth++ ) {
+			$value = strtr( $value, $variables );
+		}
+
+		// Leave out other functions with all they hold: `color-mix(in srgb, #000, #fff)`.
+		$value = preg_replace( '/(?<![\w-])(?!rgba?\(|[a-z-]+-gradient\()[a-z][\w-]*(\((?:[^()]++|(?1))*\))/i', '', $value );
+
+		preg_match_all(
+			'/(?<![\w-])(?:#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})|rgba?\((?:[\s,\/]*[\d.]++%?){3,4}\s*\)|' . implode( '|', array_keys( $names ) ) . ')(?![\w-])/i',
+			(string) $value,
+			$matches
+		);
+
+		$colors = array();
+		foreach ( $matches[0] as $color ) {
+			$color    = $names[ strtolower( $color ) ] ?? $color;
+			$channels = array();
+
+			// Both add an opaque alpha at the end, which is one too many if there is an alpha.
+			if ( '#' === $color[0] ) {
+				$hex      = substr( $color, 1 );
+				$hex      = strlen( $hex ) < 5 ? preg_replace( '/./', '$0$0', $hex ) : $hex;
+				$channels = array_map( 'hexdec', str_split( $hex . 'ff', 2 ) );
+
+				$channels[3] /= 255;
+			} else {
+				preg_match_all( '/([\d.]+)(%?)/', $color . ' 1', $numbers, PREG_SET_ORDER );
+				foreach ( $numbers as $index => $number ) {
+					$most       = $index < 3 ? 255 : 1;
+					$channels[] = min( $most, (float) $number[1] * ( '%' === $number[2] ? $most / 100 : 1 ) );
+				}
+			}
+			$colors[] = array_slice( $channels, 0, 4 );
+		}
+
+		return $colors;
 	}
 
 	/**

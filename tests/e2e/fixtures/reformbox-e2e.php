@@ -304,6 +304,146 @@ $reformbox_e2e_colors = array(
 		'background' => '#102030',
 		'text'       => array( 'ref' => 'styles.elements.heading.color.text' ),
 	),
+	// A dark gradient over the light color, and light text to go with it, as in
+	// the site editor, which leaves the color alone. Up to WP 7.0.
+	'gradient' => array(
+		'background' => '#fcfcfc',
+		'gradient'   => 'var:preset|gradient|dark',
+		'text'       => '#f0e0d0',
+	),
+	// The same without a color, which a gradient does not need.
+	'gradient-only' => array(
+		'background' => '',
+		'gradient'   => 'linear-gradient(90deg, #000000 0%, #222222 100%)',
+		'text'       => '#f0e0d0',
+	),
+	// A gradient can be a whole `background`, as in Twenty Twenty-Three's Aubergine.
+	'gradient-shorthand' => array(
+		'background' => '#fcfcfc',
+		'gradient'   => 'linear-gradient(90deg, #000000 0%, #222222 100%) no-repeat #000000',
+		'text'       => '#f0e0d0',
+	),
+	'gradient-ref' => array(
+		'background' => '#102030',
+		'gradient'   => array( 'ref' => 'styles.blocks.core/button.color.gradient' ),
+		'text'       => '#f0e0d0',
+	),
+	// Where the site editor puts the gradient from WP 7.1. Wins over the other.
+	'gradient-71' => array(
+		'background' => '#fcfcfc',
+		'gradient'   => 'linear-gradient(90deg, #221100 0%, #000000 100%)',
+		'text'       => '#f0e0d0',
+	),
+	// A gradient that shows the color below, where the text can be read.
+	'gradient-translucent' => array(
+		'background' => '#102030',
+		'gradient'   => 'linear-gradient(90deg, rgba(255, 255, 255, 0.1) 0%, transparent 100%)',
+		'text'       => '#f0e0d0',
+	),
+	// The other way round: text that can be read on white.
+	'light-gradient' => array(
+		'background' => '#102030',
+		'gradient'   => 'linear-gradient(90deg, #ffffff 0%, #ddeeff 100%)',
+		'text'       => '#112233',
+	),
+	// A dark page with its content in white boxes, and text for those.
+	'boxed'    => array(
+		'background' => '#1b2a80',
+		'text'       => '#112233',
+	),
+	'boxed-gradient' => array(
+		'background' => '#ffffff',
+		'gradient'   => 'linear-gradient(90deg, #000000 0%, #222222 100%)',
+		'text'       => '#112233',
+	),
+	// Gray text has slightly more contrast with black, but the headings do not.
+	'boxed-gray' => array(
+		'background' => '#000000',
+		'text'       => '#777777',
+		'elements'   => array( 'heading' => '#112233' ),
+	),
+	// The same with headings between 2:1 and 3:1, and where only the links or one
+	// level of the headings cannot be read on the dark color.
+	'boxed-gray-heading' => array(
+		'background' => '#000000',
+		'text'       => '#777777',
+		'elements'   => array( 'heading' => '#444444' ),
+	),
+	'boxed-gray-link' => array(
+		'background' => '#222222',
+		'text'       => '#888888',
+		'elements'   => array( 'link' => '#0b5394' ),
+	),
+	'boxed-gray-h2' => array(
+		'background' => '#111111',
+		'text'       => '#888888',
+		'elements'   => array( 'h2' => '#222222' ),
+	),
+	// Such a gray in a dark theme.
+	'gray'     => array(
+		'background' => 'var:preset|color|base',
+		'text'       => '#8a8a8a',
+		'elements'   => array(
+			'heading' => '#ffffff',
+			'link'    => '#8ab4f8',
+			'h1'      => 'var:preset|color|contrast',
+		),
+	),
+	// Light text cannot be read on white, so the headings do not count.
+	'light-text-headings' => array(
+		'background' => '#102030',
+		'text'       => '#f0e0d0',
+		'elements'   => array( 'heading' => '#333333' ),
+	),
+	// Pale, but the same on the page: the design of the site.
+	'pale'     => array(
+		'background' => '#ffffff',
+		'text'       => '#bbbbbb',
+	),
+	// Light text and no background for it: none, one that shows through, a light
+	// one, or a gradient that is too light at one end. The gradient is made of other
+	// presets, without a space between them.
+	'light-text' => array(
+		'background' => '',
+		'text'       => '#f0e0d0',
+	),
+	'light-text-gray' => array(
+		'background' => '',
+		'text'       => '#cccccc',
+	),
+	// Here the headings are dark, so this is the design of the site too.
+	'pale-headings' => array(
+		'background' => '#ffffff',
+		'text'       => '#cccccc',
+		'elements'   => array( 'heading' => '#112233' ),
+	),
+	'light-text-transparent' => array(
+		'background' => '#10203080',
+		'text'       => '#f0e0d0',
+	),
+	'light-text-light' => array(
+		'background' => '#fcfcfc',
+		'text'       => '#f0e0d0',
+	),
+	'light-text-gradient' => array(
+		'background' => '#fcfcfc',
+		'gradient'   => 'var:preset|gradient|base-text',
+		'text'       => '#f0e0d0',
+	),
+	// Colors that the plugin cannot read: the first counts as readable for light
+	// text only. The last is black, with an alpha that CSS takes as 1.
+	'unknown'  => array(
+		'background' => 'oklch(0.3 0.1 260)',
+		'text'       => '#f0e0d0',
+	),
+	'unknown-boxed' => array(
+		'background' => 'oklch(0.3 0.1 260)',
+		'text'       => '#112233',
+	),
+	'alpha-100' => array(
+		'background' => '#ffffff',
+		'text'       => 'rgb(0 0 0 / 100)',
+	),
 );
 
 if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-colors'] ) && isset( $reformbox_e2e_colors[ $_GET['reformbox-e2e-colors'] ] ) ) {
@@ -311,6 +451,10 @@ if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-c
 	add_filter(
 		'wp_theme_json_data_theme',
 		static function ( $theme_json ) use ( $reformbox_e2e_color ) {
+			$reformbox_e2e_elements = array();
+			foreach ( $reformbox_e2e_color['elements'] ?? array() as $reformbox_e2e_name => $reformbox_e2e_value ) {
+				$reformbox_e2e_elements[ $reformbox_e2e_name ] = array( 'color' => array( 'text' => $reformbox_e2e_value ) );
+			}
 			return $theme_json->update_with(
 				array(
 					'version'  => 2,
@@ -333,9 +477,27 @@ if ( isset( $_GET['reformbox-e2e-colors'] ) && is_string( $_GET['reformbox-e2e-c
 									'color' => '#f0e0d0',
 								),
 							),
+							'gradients' => array(
+								array(
+									'slug'     => 'dark',
+									'name'     => 'Dark',
+									'gradient' => 'linear-gradient(90deg, #000000 0%, #222222 100%)',
+								),
+								array(
+									'slug'     => 'base-text',
+									'name'     => 'Base to text',
+									'gradient' => 'linear-gradient(90deg,var(--wp--preset--color--base),var(--wp--preset--color--text))',
+								),
+							),
 						),
 					),
-					'styles'   => array( 'color' => $reformbox_e2e_color ),
+					'styles'   => array_merge(
+						array(
+							'color'    => array_diff_key( $reformbox_e2e_color, array( 'elements' => true ) ),
+							'elements' => $reformbox_e2e_elements,
+						),
+						'gradient-71' === $_GET['reformbox-e2e-colors'] ? array( 'background' => array( 'gradient' => 'linear-gradient(90deg, #000000 0%, #222222 100%)' ) ) : array()
+					),
 				)
 			);
 		}

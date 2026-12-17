@@ -8,7 +8,7 @@ WordPress の Lightbox を画像以外にも拡張するプラグインです。
 [![WordPress Tested](https://img.shields.io/wordpress/plugin/tested/reformbox?logo=wordpress)](https://wordpress.org/plugins/reformbox/)
 ![GitHub License](https://img.shields.io/github/license/tbshiki/reformbox)
 
-> **ステータス:** v0.3.7 - キーボード操作・取り消し・入れ子のライトボックスの修正。WordPress 6.6 以上が必要
+> **ステータス:** v0.3.8 - グループの分割モード・暗いテーマ・スマホでの表示の修正と、ブロックの表示を変えるほかのプラグインへの対応。WordPress 6.6 以上が必要
 
 ## ReformBox とは？
 
@@ -83,7 +83,7 @@ ReformBox は対応ブロックのサイドバーに **「ReformBox」パネル*
 
 オーバーレイ背景の色と透過率（全体設定）は **WP 管理画面 -> 設定 -> ReformBox** で変更できます。
 背景を既定から変えると、閉じるボタンは白か黒に切り替わります。ただし、背景から透けて見えるページがどんな色でもコントラスト 3:1 以上を保てるときだけです。薄い背景や中間の明るさの背景で、白も黒も保てないときは、テーマの `contrast` の色（無ければ濃い灰色）になります。既定の背景のときは黒です。
-グループと段落のライトボックスのカードは、テーマが背景色と文字色の両方を `theme.json` かスタイルで決めていれば、その 2 色になります。決めていなければ白です。
+グループと段落のライトボックスのカードは白です。ただし、暗い配色のテーマなど、テーマが `theme.json` かスタイルで決めた文字色が、白よりテーマの背景（色・グラデーションのどちらか、または両方）の上で読みやすいときは、その背景になります。文字が白の上でも読める灰色のときは、テーマの見出しやリンクがその背景では読みにくければ、白のままです。文字が明るくて白では読めず、合う背景も無いときは、黒に近い色になります。
 同じ設定画面は **管理画面 -> プラグイン -> ReformBox の Settings（設定）** からも開けます。
 
 ## 動作要件
@@ -207,6 +207,14 @@ reformbox/
 ```
 
 コンテナの `cursor` は、コアの画像ライトボックスの CSS に上書きされないよう `.reformbox-overlay.wp-lightbox-overlay .reformbox-lightbox-container` で指定しています。変える場合は、これ以上の詳細度のセレクタを使ってください。
+
+閉じるボタンの色を変える場合は、`color` ではなく `--reformbox-close-color` を、`.reformbox-close { --reformbox-close-color: #fff; }` のように指定してください。
+
+グループと段落のライトボックスのカードの色を変える場合は、テーマの明るい文字が明るいカードに載らないよう、背景と文字色を両方指定してください。背景は、テーマのグラデーションの下に隠れないよう、`background-color` ではなく `background` で指定します。見出しやリンクに別の色が付いているときは、その色のまま変わりません。新しいカードの上で読めなければ、それらの色も指定してください。
+
+```css
+.reformbox-overlay[data-reformbox-dialog-type="content"] .reformbox-content { background: #fff; color: #111; }
+```
 
 ## 変更履歴
 

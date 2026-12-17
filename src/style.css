@@ -137,10 +137,15 @@
 	z-index: 3000000;
 }
 
-/* The theme's background and text colors, set on the overlay when the theme has
-   both (see get_dialog_style() in PHP). */
+/* Set on the overlay when the theme has a text color: that color, and a
+   background that it can be read on (see get_dialog_style() in PHP). The
+   gradient is apart from the color, as in core's CSS for the page: it can be a
+   whole `background` value. It starts under the border: from the padding, it
+   would repeat there and show the color of its other end. */
 .reformbox-content {
-	background: var(--reformbox-dialog-background, #fff);
+	background: var(--reformbox-dialog-gradient, none);
+	background-color: var(--reformbox-dialog-background, #fff);
+	background-origin: border-box;
 	border: 1px solid rgba(17, 17, 17, 0.08);
 	border-radius: 8px;
 	box-sizing: border-box;
