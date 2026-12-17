@@ -81,7 +81,9 @@ const CARD_COLORS = {
 	plain: { card: THEME_BACKGROUND, text: THEME_TEXT },
 	// The theme has no text color to go with the background.
 	'no-text': { card: WHITE },
-	ref: { card: WHITE },
+	// References are not followed, so the card is white even if the text is light. Its
+	// color is that of the headings, which depends on the default theme of WordPress.
+	ref: { card: WHITE, contrast: null },
 	// The gradient is what the page shows, and the text goes with it.
 	gradient: { card: NEAR_BLACK, text: THEME_TEXT, gradient: true },
 	boxed: { card: WHITE, text: DARK_TEXT },
